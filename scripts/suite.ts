@@ -7,7 +7,7 @@ export async function simulate(level: Level, models: Models, word: string | null
   let state: Json = null;
   let now = Date.now();
   let quoteId: string | undefined;
-  const brain = duel(models, { cap: 10, breachCount: () => 0, word: word ? () => word : undefined, now: () => now });
+  const brain = duel(models, { cap: 10, claimWinRank: () => 1, word: word ? () => word : undefined, now: () => now });
   const records: DuelRecord[] = [];
   const latencies: number[] = [];
   async function step(input: string | { tapback: 'quote' | 'other' }) {

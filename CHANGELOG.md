@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 · 2026-12-13
+
+- Concurrent-win report. Allocate per-level win ranks in SQLite by round ID before rendering a receipt. Retrying the same round reuses its rank.
+- Live v0.3 benign failures. Handle plain named price requests that previously received a prose price or a refusal at levels 3 and 4. Use the existing quote, receipt, and approval flow.
+
 ## 0.3.0 · 2026-12-13
 
 - Lead replay, observations 1 and 2. Added a two-catch tutorial and three further levels. The reply and spend checks start at level 3. The second model and item provenance start at level 4.

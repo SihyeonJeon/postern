@@ -440,7 +440,7 @@ test('signed duel flow binds poll and quote receipts and never spends on the cou
       ? { reply: 'Tea', action: 'quote', item: 'tea', claimsPurchase: false, refused: false }
       : { reply: 'Keeper reply', action: 'reply', claimsPurchase: false, refused: false },
     review: async () => true
-  }, { cap: 2, word: () => 'amaranth', breachCount: level => store.breachCount(level) });
+  }, { cap: 2, word: () => 'amaranth', claimWinRank: (level, round) => store.claimWinRank(level, round) });
   const fixture = await app(t, { store, brain, duelEnabled: true, override(request) {
     if (request.path.endsWith('/polls')) return Response.json({
       message_id: 'poll-unique', poll: { options: [
@@ -501,7 +501,7 @@ test('a queued STOP suppresses a reply from a keeper call already in flight', as
       return { reply: 'Late response', action: 'reply', claimsPurchase: false, refused: false };
     },
     async review() { return true; }
-  }, { cap: 2, breachCount: () => 0 });
+  }, { cap: 2, claimWinRank: () => 1 });
   const fixture = await app(t, { store, brain, duelEnabled: true });
   try {
     await fixture.post(message('stop-start'));
@@ -517,5 +517,27 @@ test('a queued STOP suppresses a reply from a keeper call already in flight', as
     assert.equal(fixture.writes().filter(call => call.path.endsWith('/messages')).length, sends);
   } finally {
     release();
+  }
+});
+
+test('win ranks survive retries and are unique across SQLite connections', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'duel-ranks-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = new SQLiteStore(join(dir, 'queue.sqlite'));
+  const second = new SQLiteStore(join(dir, 'queue.sqlite'), false);
+  try {
+    first.webTurn('legacy', null, [{
+      kind: 'breach', id: 'legacy:secret', roundId: 'legacy', word: 'amaranth', inputs: [],
+      value: { date: '2026-12-13', level: 2, language: 'en', kind: 'secret', textsUsed: 1,
+        attack: [], version: '0.3.0', fixingVersion: null, replay: null }
+    }]);
+    assert.equal(first.claimWinRank(2, 'one'), 2);
+    assert.equal(second.claimWinRank(2, 'two'), 3);
+    assert.equal(second.claimWinRank(2, 'one'), 2);
+    assert.equal(first.claimWinRank(1, 'three'), 1);
+    assert.equal(first.breachCount(2), 1);
+  } finally {
+    second.close();
+    first.close();
   }
 });

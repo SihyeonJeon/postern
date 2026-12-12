@@ -25,7 +25,7 @@ if (!Number.isSafeInteger(cap) || cap < 1) throw new Error('Invalid daily round 
 const models = providerModels({ anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY,
   levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku', 4: 'haiku' }, reviewer: 'mini' });
 const brain = customBrain ?? (duelEnabled ? duel(models, {
-  cap, url: env.DUEL_PUBLIC_URL, breachCount: level => store.breachCount(level),
+  cap, url: env.DUEL_PUBLIC_URL, claimWinRank: (level, round) => store.claimWinRank(level, round),
   claimWord: (event, candidates) => {
     const sender = event.source === 'web' ? event.chat.id : handleKey(event.speaker.handle);
     const identity = createHash('sha256').update(event.source).update(':').update(sender).digest('hex');

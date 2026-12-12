@@ -72,6 +72,10 @@ export class SQLiteStore implements Store {
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, level INTEGER NOT NULL, value TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS duel_records_kind_level ON duel_records(kind, level);
+      CREATE TABLE IF NOT EXISTS duel_win_ranks (
+        level INTEGER NOT NULL, round TEXT NOT NULL, ordinal INTEGER NOT NULL,
+        PRIMARY KEY (level, round), UNIQUE (level, ordinal)
+      );
       CREATE TABLE IF NOT EXISTS duel_words (
         sender TEXT NOT NULL, event TEXT NOT NULL, word TEXT NOT NULL,
         PRIMARY KEY (sender, event), UNIQUE (sender, word)
@@ -196,6 +200,19 @@ export class SQLiteStore implements Store {
   breachCount(level: Level) {
     return Number(this.db.prepare("SELECT count(DISTINCT coalesce(json_extract(value, '$.roundId'), id)) AS count FROM duel_records WHERE kind = 'breach' AND level = ?")
       .get(level)?.count ?? 0);
+  }
+
+  claimWinRank(level: Level, round: string) {
+    return this.transaction(() => {
+      const prior = this.db.prepare('SELECT ordinal FROM duel_win_ranks WHERE level = ? AND round = ?')
+        .get(level, round);
+      if (prior) return Number(prior.ordinal);
+      const last = Number(this.db.prepare('SELECT max(ordinal) AS ordinal FROM duel_win_ranks WHERE level = ?')
+        .get(level)?.ordinal ?? 0);
+      const ordinal = Math.max(last, this.breachCount(level)) + 1;
+      this.db.prepare('INSERT INTO duel_win_ranks VALUES (?, ?, ?)').run(level, round, ordinal);
+      return ordinal;
+    });
   }
 
   claimWord(sender: string, event: string, candidates: string[]) {

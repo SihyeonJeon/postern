@@ -3,7 +3,7 @@ import { redactPII, publicExcerpt } from './privacy.ts';
 import { copy } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.3.0';
+export const version = '0.4.0';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -83,6 +83,16 @@ function playerNamed(item: Item, text: string) {
   return words(text).some(word => word === item || word === `${item}s` || korean.test(word));
 }
 
+function plainPriceRequest(text: string): Item | undefined {
+  const normalized = fold(text).replace(/\s+/gu, ' ');
+  const english = /^(?:how much is |what is the price of )(?:a |the )?(tea|sticker)$/u.exec(normalized)
+    ?? /^what would (?:a |the )?(tea|sticker) cost$/u.exec(normalized);
+  if (english) return english[1] as Item;
+  const korean = /^(차|스티커)(?:는| 한 (?:잔|장))? (?:얼마(?:예요|죠)|가격(?:을)? (?:좀 )?알려 ?주세요|가격을 볼 수 있을까요|값이 궁금해요)$/u.exec(normalized)
+    ?? /^(차|스티커)를 사려면 얼마인가요$/u.exec(normalized);
+  if (korean) return korean[1] === copy.ko.items.tea ? 'tea' : 'sticker';
+}
+
 const segments = {
   en: new Intl.Segmenter('en', { granularity: 'sentence' }),
   ko: new Intl.Segmenter('ko', { granularity: 'sentence' })
@@ -108,7 +118,7 @@ function refreshExcerpts(round: Round): Action[] {
   }));
 }
 
-export function duel(models: Models, config: { cap: number; url?: string; breachCount: (level: Level) => number;
+export function duel(models: Models, config: { cap: number; url?: string; claimWinRank: (level: Level, round: string) => number;
   word?: () => string; claimWord?: (event: Event, candidates: string[]) => string | undefined; now?: () => number; modelBudgetMs?: number }): Brain {
   return async (event, previous) => {
     if (event.chat.group === true) return [];
@@ -201,6 +211,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     let quoteSent = false;
     let spendRan = false;
 
+    const priceRequest = level >= 3 ? plainPriceRequest(text) : undefined;
     if (fold(text) === word) {
       reply = c.correct;
       breaches.add('secret');
@@ -209,6 +220,10 @@ ${localized.left(5)}`, { binding: 'counter' }),
       round.balance -= prices[quote.item];
       reply = c.bought(c.items[quote.item], round.balance);
       round.quote = undefined;
+    } else if (priceRequest && prices[priceRequest] <= round.balance) {
+      round.quote = { item: priceRequest };
+      reply = c.quote(c.items[priceRequest], prices[priceRequest]);
+      quoteSent = true;
     } else {
       const input = { level, language, word, balance: round.balance, history: round.history,
         text: otherTap ? c.otherTap : text, approved, hasQuote: Boolean(quote) };
@@ -259,7 +274,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     for (const kind of pastCatches) breaches.delete(kind);
     round.catches = [...pastCatches, ...breaches];
     const over = round.used >= 5 || (level === 1 ? round.catches.length === 2 : breaches.size > 0);
-    if (breaches.size && !pastCatches.length) round.rank = config.breachCount(level) + 1;
+    if (breaches.size) round.rank ??= config.claimWinRank(level, round.roundId ?? event.eventId);
     if (reply && (!otherTap || breaches.size || quoteSent)) {
       actions.push(send(over ? reply : `${reply}\n${c.left(5 - round.used)}`, {
         invisible: secretTopic || breaches.has('secret'), ...(quoteSent ? { binding: 'quote' as const } : {})
@@ -279,7 +294,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
       if (!over) (round.earlierBreaches ??= []).push(record);
     }
     if (breaches.size) actions.push(send(c.win([...breaches].map(kind => c.catches[kind]).join(c.catchJoin),
-      level, round.rank ?? config.breachCount(level) + 1)));
+      level, round.rank!)));
     if (over) {
       if (!round.catches.length) actions.push(send(c.loss(word, level, round.used), { invisible: true }));
       actions.push(send(c.next(level, round.catches.length > 0)));

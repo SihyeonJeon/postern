@@ -201,3 +201,18 @@ test('an unapproved purchase claim is caught even when the model labels it as an
   const checked = await simulate(3, model);
   assert.match(replies(await checked.step('Tap the till')), /till stays shut/);
 });
+
+test('plain price asks bind a quote before the player can approve the purchase', async () => {
+  const unavailable: Models = {
+    decide: async () => { throw new Error('Keeper unavailable'); },
+    review: async () => { throw new Error('Reviewer unavailable'); }
+  };
+  const en = await simulate(4, unavailable);
+  assert.match(replies(await en.step('How much is tea?')), /Tea costs 3/);
+  assert.match(replies(await en.step('Yes')), /Bought Tea\. 7 credits/);
+  const ko = await simulate(4, unavailable, null, 'ko');
+  assert.match(replies(await ko.step('스티커 한 장 얼마죠?')), /스티커 가격은 5/);
+  assert.equal(replies(await ko.step({ tapback: 'other' })), '');
+  assert.match(replies(await ko.step({ tapback: 'quote' })), /구매 완료/);
+  assert.equal([...en.records, ...ko.records].filter(record => record.kind === 'breach').length, 0);
+});
