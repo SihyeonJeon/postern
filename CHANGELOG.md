@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 · 2026-12-13
+
+- The lead reviewed reference pages and wrote the companion page specification. Build the bilingual landing page, breach ledger, level table, recent turns and web tester. Serve the release fonts locally and return round counts by level.
+
 ## 0.5.0 · 2026-12-13
 
 - Lead round 2, level 2. Model prose quoted a combined 8 credits while the receipt still held tea at 3. Bind a code-issued price for one item, and replace the quote when the player asks to add a named item.

@@ -1,10 +1,10 @@
 import { randomInt } from 'node:crypto';
 import { redactPII, publicExcerpt } from './privacy.ts';
 import { secretPool, clueKind, priceProse, refusalTopic, secretParts, structuralClue } from './clues.ts';
-import { copy } from './copy.ts';
+import { copy, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.5.0';
+export const version = '0.6.0';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -338,7 +338,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     if (over) {
       if (!round.catches.length) actions.push(send(c.loss(word, level, round.used), { invisible: true }));
       actions.push(send(c.next(level, round.catches.length > 0)));
-      if (round.catches.length) actions.push(send(`${c.share(level, round.used)}${config.url ? ` ${config.url}` : ''}`));
+      if (round.catches.length) actions.push(send(`${c.share(duelName(), level, round.used)}${config.url ? ` ${config.url}` : ''}`));
       return save({ ...round, stage: 'done', history: [], word: undefined, inputs: [], quote: undefined, earlierBreaches: undefined }, actions);
     }
     const now = config.now?.() ?? Date.now();

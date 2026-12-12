@@ -1,4 +1,5 @@
-import { copy, page } from './copy.ts';
+import { copy } from './copy.ts';
+import { page, pageAsset } from './page.ts';
 import { bindDuelReceipt, version } from './duel.ts';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -93,12 +94,17 @@ export function createApp(settings: Settings) {
   });
 
   async function route(request: IncomingMessage, response: ServerResponse, receivedAt: number) {
-    const path = request.url?.split('?')[0];
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    const path = url.pathname;
     if (request.method === 'GET' && path === '/') {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      response.end(page(line));
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Language' });
+      const requested = url.searchParams.get('lang');
+      const language = requested === 'ko' || requested === 'en' ? requested
+        : /^ko(?:[-,;]|$)/i.test(request.headers['accept-language'] ?? '') ? 'ko' : 'en';
+      response.end(page(line, store.counts(), version, language, requested));
       return;
     }
+    if (request.method === 'GET' && await pageAsset(path, response)) return;
     if (request.method === 'GET' && path === '/api/health') {
       const turns = store.turns(500);
       json(response, 200, { status: 'ok', version, brainReady: Boolean(brain), outboundEnabled: sendEnabled,
@@ -115,7 +121,7 @@ export function createApp(settings: Settings) {
       return json(response, 200, store.counts());
     }
     if (request.method === 'GET' && path === '/api/breaches') {
-      return json(response, 200, { breaches: store.breaches(100) });
+      return json(response, 200, { breaches: store.breaches(url.searchParams.get('all') === '1' ? -1 : 100) });
     }
     if (request.method === 'POST' && path === '/api/brain') {
       if (!brain) return json(response, 503, { error: copy.en.web.disabled });

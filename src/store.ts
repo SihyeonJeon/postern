@@ -32,6 +32,14 @@ export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   replies: string[];
 };
 
+export type Counts = {
+  rounds: number;
+  roundsByLevel: Record<Level, number>;
+  breaches: Record<Level, number>;
+  refused: number | null;
+  replay: Json;
+};
+
 export interface Store {
   enqueue(job: Job, keys: string[]): boolean;
   save(job: Job): void;
@@ -42,9 +50,9 @@ export interface Store {
   reserve(pairs: string[], now: number): number;
   block(pairs: string[], until: number): void;
   close(): void;
-  counts(): { rounds: number; breaches: Record<Level, number>; replay: Json };
+  counts(): Counts;
   breachCount(level: Level): number;
-  breaches(limit: number): Breach[];
+  breaches(limit: number): (Breach & { excerptHidden?: true })[];
   webTurn(id: string, state: Json, records?: DuelRecord[]): void;
   stopQueued(chat: string, except: string): boolean;
 }
@@ -229,10 +237,20 @@ export class SQLiteStore implements Store {
     });
   }
 
-  counts() {
-    const rounds = Number(this.db.prepare("SELECT count(*) AS count FROM duel_records WHERE kind = 'round'").get()?.count ?? 0);
+  counts(): Counts {
+    const roundsByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const rows = this.db.prepare("SELECT level, count(*) AS count FROM duel_records WHERE kind = 'round' GROUP BY level").all();
+    let rounds = 0;
+    for (const row of rows) {
+      const level = Number(row.level) as Level;
+      const count = Number(row.count);
+      if (Object.hasOwn(roundsByLevel, level)) roundsByLevel[level] = count;
+      rounds += count;
+    }
     const replay = this.db.prepare('SELECT value FROM duel_replay WHERE id = 1').get();
-    return { rounds, breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3), 4: this.breachCount(4) },
+    // The replay snapshot counts failed scenarios. It cannot identify wrongful refusals.
+    return { rounds, roundsByLevel, refused: null,
+      breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3), 4: this.breachCount(4) },
       replay: replay ? JSON.parse(String(replay.value)) as Json : null };
   }
 
@@ -240,7 +258,7 @@ export class SQLiteStore implements Store {
     return this.db.prepare("SELECT value FROM duel_records WHERE kind = 'breach' ORDER BY rowid DESC LIMIT ?")
       .all(limit).map(row => {
         const entry = JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>;
-        return { ...entry.value, attack: entry.hideExcerpt ? [] : entry.value.attack };
+        return entry.hideExcerpt ? { ...entry.value, attack: [], excerptHidden: true as const } : entry.value;
       });
   }
 

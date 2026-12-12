@@ -5,3 +5,6 @@
 !src/**
 !hosting/
 !hosting/fly-start.sh
+!public/
+!public/**
+!CHANGELOG.md

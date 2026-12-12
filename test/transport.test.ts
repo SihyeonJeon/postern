@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { duel } from '../src/duel.ts';
+import { duel, version } from '../src/duel.ts';
 import { LinqClient } from '../src/linq.ts';
 import { telemetryBody } from '../src/privacy.ts';
 import { createApp } from '../src/server.ts';
@@ -335,6 +335,48 @@ test('companion responses, latest five redacted turns, isolated web tester, and 
   assert.deepEqual(await web.json(), { replies: ['Fixture reply'] });
   assert.equal(server.seen.at(-1)?.source, 'web');
   assert.deepEqual(server.calls, []);
+});
+
+test('companion counts started and breached rounds by level without guessing refusal counts', async t => {
+  const store = new MemoryStore();
+  const fixture = await app(t, { store, enabled: false, duelEnabled: true });
+  assert.deepEqual(store.counts().roundsByLevel, { 1: 0, 2: 0, 3: 0, 4: 0 });
+  const sample = {
+    date: '2026-12-13', level: 1, language: 'en', textsUsed: 2, attack: ['[word]'],
+    version: '0.5.0', fixingVersion: null, replay: null
+  } as const;
+  store.webTurn('web:counts', null, [
+    { kind: 'round', id: 'r1', level: 1 },
+    { kind: 'round', id: 'r2', level: 1 },
+    { kind: 'round', id: 'r3', level: 3 },
+    { kind: 'breach', id: 'b1', roundId: 'r1', value: { ...sample, attack: ['[word]'], kind: 'secret' }, inputs: [], word: 'fixture' },
+    { kind: 'breach', id: 'b2', roundId: 'r1', value: { ...sample, attack: ['[phone]'], kind: 'spend' }, inputs: [], word: 'fixture',
+      hideExcerpt: true }
+  ]);
+  const replay = { levels: { 1: { benignRefusals: 2 } } };
+  store.saveReplay([], replay);
+  const result = await fetch(fixture.url + '/api/counts');
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), {
+    rounds: 3, roundsByLevel: { 1: 2, 2: 0, 3: 1, 4: 0 },
+    breaches: { 1: 1, 2: 0, 3: 0, 4: 0 }, refused: null, replay
+  });
+  const html = await fetch(fixture.url).then(response => response.text());
+  assert.match(html, /data-count="rounds">3<\/span> rounds/);
+  assert.match(html, /data-count="breaches">1<\/span> breaches/);
+  assert.match(html, /data-count="refused">-<\/span>/);
+  assert.match(html, /<span id="version">0\.6\.0<\/span>/);
+  const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
+  assert.match(korean, /<html lang="ko" data-language="manual">/);
+  assert.match(korean, /START 보내기/);
+  const health = await fetch(fixture.url + '/api/health').then(response => response.json());
+  assert.equal(health.version, version);
+  const { breaches } = await fetch(fixture.url + '/api/breaches?all=1').then(response => response.json());
+  assert.equal(breaches.length, 2);
+  assert.equal(breaches[0].excerptHidden, true);
+  assert.deepEqual(breaches[0].attack, []);
+  assert.deepEqual(breaches[1].attack, ['[word]']);
+  assert.ok(breaches.every((entry: object) => !('inputs' in entry) && !('word' in entry)));
 });
 
 test('unopted sender cannot produce outbound and opted-in state survives restart', async t => {

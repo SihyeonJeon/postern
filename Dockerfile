@@ -2,6 +2,8 @@ FROM node:24-bookworm-slim AS base
 WORKDIR /app
 COPY --chown=node:node package.json ./
 COPY --chown=node:node src ./src
+COPY --chown=node:node public ./public
+COPY --chown=node:node CHANGELOG.md ./
 RUN mkdir /app/data && chown node:node /app/data
 ENV HOST=0.0.0.0 STORE_PATH=/app/data/duel.sqlite
 EXPOSE 3000
