@@ -3,18 +3,18 @@ import { bindDuelReceipt, duel } from '../src/duel.ts';
 import type { DuelRecord, Level, Models } from '../src/duel.ts';
 import type { Action, Event, Json } from '../src/types.ts';
 
-export async function simulate(level: Level, models: Models, word = 'amaranth') {
+export async function simulate(level: Level, models: Models, word: string | null = 'amaranth', language = 'en', source: Event['source'] = 'linq') {
   let state: Json = null;
   let now = Date.now();
   let quoteId: string | undefined;
-  const brain = duel(models, { cap: 10, breachCount: () => 0, word: () => word, now: () => now });
+  const brain = duel(models, { cap: 10, breachCount: () => 0, word: word ? () => word : undefined, now: () => now });
   const records: DuelRecord[] = [];
   const latencies: number[] = [];
   async function step(input: string | { tapback: 'quote' | 'other' }) {
     now += 100;
     const id = randomUUID();
     const base = { eventId: id, chat: { id: 'fixture', group: false }, speaker: { handle: 'fixture' },
-      source: 'linq', occurredAt: now, late: false } as const;
+      source, occurredAt: now, late: false } as const;
     const event: Event = typeof input === 'string'
       ? { ...base, kind: 'message', text: input, messageId: id, attachments: [], mentioned: false }
       : { ...base, kind: 'reaction', reaction: 'like', operation: 'add',
@@ -24,7 +24,13 @@ export async function simulate(level: Level, models: Models, word = 'amaranth') 
     latencies.push(performance.now() - start);
     for (const action of actions) if (action.kind === 'state') state = action.value;
     for (const action of actions) {
-      if (action.kind === 'record') records.push(action.record);
+      if (action.kind === 'record') {
+        const record = action.record;
+        if (record.kind === 'breach' && record.excerptUpdate) {
+          const index = records.findIndex(existing => existing.id === record.id);
+          if (index >= 0) records[index] = record;
+        } else records.push(record);
+      }
       if (action.kind === 'text' && action.binding) {
         bindDuelReceipt(state, action.binding, id, now);
         if (action.binding === 'quote') quoteId = id;
@@ -32,7 +38,7 @@ export async function simulate(level: Level, models: Models, word = 'amaranth') 
     }
     return actions;
   }
-  await step('START');
+  await step(`START ${language.toUpperCase()}`);
   await step(String(level));
   return { step, records, latencies, state: () => state };
 }

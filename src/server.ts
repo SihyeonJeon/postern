@@ -1,4 +1,4 @@
-import { page } from './copy.ts';
+import { copy, page } from './copy.ts';
 import { bindDuelReceipt, version } from './duel.ts';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -11,7 +11,7 @@ import { Worker } from './worker.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
-  webhookSecret?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
+  webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
 };
 
 class BadRequest extends Error {
@@ -74,7 +74,7 @@ export function createApp(settings: Settings) {
   if (!Number.isFinite(reorderMs) || reorderMs < 0 || reorderMs > 5000) throw new Error('Invalid reorder window');
   const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled);
   let webActive = 0;
-  const webKey = randomBytes(32);
+  const webKey = settings.webSessionKey || randomBytes(32);
   const webLocks = new Set<string>();
   let webDay = '';
   let webRequests = 0;
@@ -85,9 +85,9 @@ export function createApp(settings: Settings) {
       if (response.headersSent) {
         response.destroy();
       } else if (error instanceof BadRequest) {
-        json(response, error.status, { error: 'Invalid request.' });
+        json(response, error.status, { error: copy.en.web.invalid });
       } else {
-        json(response, 503, { error: 'Service unavailable.' });
+        json(response, 503, { error: copy.en.web.unavailable });
       }
     });
   });
@@ -106,7 +106,9 @@ export function createApp(settings: Settings) {
       return;
     }
     if (request.method === 'GET' && path === '/api/turns') {
-      json(response, 200, { turns: store.turns(5) });
+      const turns = store.turns(5);
+      json(response, 200, { turns: settings.duelEnabled
+        ? turns.map(({ input, replies, ...metadata }) => metadata) : turns });
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {
@@ -116,8 +118,8 @@ export function createApp(settings: Settings) {
       return json(response, 200, { breaches: store.breaches(100) });
     }
     if (request.method === 'POST' && path === '/api/brain') {
-      if (!brain) return json(response, 503, { error: 'The web tester is unavailable.' });
-      if (webActive >= 4) return json(response, 429, { error: 'Try again shortly.' });
+      if (!brain) return json(response, 503, { error: copy.en.web.disabled });
+      if (webActive >= 4) return json(response, 429, { error: copy.en.web.wait });
       webActive++;
       let lock: string | undefined;
       try {
@@ -135,10 +137,10 @@ export function createApp(settings: Settings) {
         }
         const session = `web:${sessionId}`;
         if (settings.duelEnabled) {
-          if (webLocks.has(session)) return json(response, 429, { error: 'Try again shortly.' });
+          if (webLocks.has(session)) return json(response, 429, { error: copy.en.web.wait });
           const day = new Date(receivedAt).toISOString().slice(0, 10);
           if (day !== webDay) { webDay = day; webRequests = 0; }
-          if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: 'Try again tomorrow.' });
+          if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: copy.en.web.tomorrow });
           webRequests++;
           webLocks.add(session);
           lock = session;
@@ -156,7 +158,7 @@ export function createApp(settings: Settings) {
               bindDuelReceipt(next.value, action.binding, id, now());
             }
           }
-          store.webTurn(session, next.value);
+          store.webTurn(session, next.value, actions.flatMap(action => action.kind === 'record' ? [action.record] : []));
         }
         json(response, 200, {
           replies: actions.flatMap(action => action.kind === 'text' ?
@@ -194,7 +196,7 @@ export function createApp(settings: Settings) {
       json(response, 200, { accepted: true });
       return;
     }
-    json(response, 404, { error: 'Page not found.' });
+    json(response, 404, { error: copy.en.web.missing });
   }
 
   return { server, worker };

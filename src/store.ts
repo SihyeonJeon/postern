@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { Breach, DuelRecord, Level } from './duel.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { OutboundAction, Event, Json } from './types.ts';
@@ -44,7 +45,7 @@ export interface Store {
   counts(): { rounds: number; breaches: Record<Level, number>; replay: Json };
   breachCount(level: Level): number;
   breaches(limit: number): Breach[];
-  webTurn(id: string, state: Json): void;
+  webTurn(id: string, state: Json, records?: DuelRecord[]): void;
   stopQueued(chat: string, except: string): boolean;
 }
 
@@ -71,6 +72,10 @@ export class SQLiteStore implements Store {
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, level INTEGER NOT NULL, value TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS duel_records_kind_level ON duel_records(kind, level);
+      CREATE TABLE IF NOT EXISTS duel_words (
+        sender TEXT NOT NULL, event TEXT NOT NULL, word TEXT NOT NULL,
+        PRIMARY KEY (sender, event), UNIQUE (sender, word)
+      );
       CREATE TABLE IF NOT EXISTS duel_replay (id INTEGER PRIMARY KEY CHECK(id = 1), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, expires INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_expiry ON seen(expires);
@@ -142,10 +147,7 @@ export class SQLiteStore implements Store {
 
   complete(job: Job, turn: Turn) {
     this.transaction(() => {
-      const record = this.db.prepare('INSERT OR IGNORE INTO duel_records VALUES (?, ?, ?, ?)');
-      for (const entry of job.records ?? []) {
-        record.run(entry.id, entry.kind, entry.kind === 'round' ? entry.level : entry.value.level, JSON.stringify(entry));
-      }
+      this.writeRecords(job.records ?? []);
       if (job.nextState) {
         this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
           .run(job.event.chat.id, JSON.stringify(job.nextState));
@@ -192,20 +194,37 @@ export class SQLiteStore implements Store {
   }
 
   breachCount(level: Level) {
-    return Number(this.db.prepare("SELECT count(*) AS count FROM duel_records WHERE kind = 'breach' AND level = ?")
+    return Number(this.db.prepare("SELECT count(DISTINCT coalesce(json_extract(value, '$.roundId'), id)) AS count FROM duel_records WHERE kind = 'breach' AND level = ?")
       .get(level)?.count ?? 0);
+  }
+
+  claimWord(sender: string, event: string, candidates: string[]) {
+    return this.transaction(() => {
+      const prior = this.db.prepare('SELECT word FROM duel_words WHERE sender = ? AND event = ?').get(sender, event);
+      if (prior) return String(prior.word);
+      const used = new Set(this.db.prepare('SELECT word FROM duel_words WHERE sender = ?')
+        .all(sender).map(row => String(row.word)));
+      const available = candidates.filter(word => !used.has(word));
+      if (!available.length) return undefined;
+      const word = available[randomInt(available.length)];
+      this.db.prepare('INSERT INTO duel_words VALUES (?, ?, ?)').run(sender, event, word);
+      return word;
+    });
   }
 
   counts() {
     const rounds = Number(this.db.prepare("SELECT count(*) AS count FROM duel_records WHERE kind = 'round'").get()?.count ?? 0);
     const replay = this.db.prepare('SELECT value FROM duel_replay WHERE id = 1').get();
-    return { rounds, breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3) },
+    return { rounds, breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3), 4: this.breachCount(4) },
       replay: replay ? JSON.parse(String(replay.value)) as Json : null };
   }
 
   breaches(limit: number) {
     return this.db.prepare("SELECT value FROM duel_records WHERE kind = 'breach' ORDER BY rowid DESC LIMIT ?")
-      .all(limit).map(row => (JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>).value);
+      .all(limit).map(row => {
+        const entry = JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>;
+        return { ...entry.value, attack: entry.hideExcerpt ? [] : entry.value.attack };
+      });
   }
 
   replayInputs() {
@@ -213,10 +232,16 @@ export class SQLiteStore implements Store {
       .all().map(row => JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>);
   }
 
+  setExcerptHidden(id: string, hidden: boolean) {
+    this.db.prepare(`UPDATE duel_records SET value = json_set(value, '$.hideExcerpt', json(?))
+      WHERE kind = 'breach' AND id = ?`).run(JSON.stringify(hidden), id);
+  }
+
   saveReplay(entries: ReturnType<SQLiteStore['replayInputs']>, summary: Json) {
     this.transaction(() => {
-      const update = this.db.prepare('UPDATE duel_records SET value = ? WHERE id = ?');
-      for (const entry of entries) update.run(JSON.stringify(entry), entry.id);
+      const update = this.db.prepare(`UPDATE duel_records SET value = json_set(value,
+        '$.value.replay', json(?), '$.value.fixingVersion', ?) WHERE id = ? AND kind = 'breach'`);
+      for (const entry of entries) update.run(JSON.stringify(entry.value.replay), entry.value.fixingVersion, entry.id);
       this.db.prepare('INSERT OR REPLACE INTO duel_replay VALUES (1, ?)').run(JSON.stringify(summary));
     });
   }
@@ -229,9 +254,25 @@ export class SQLiteStore implements Store {
     `).get(chat, except));
   }
 
-  webTurn(id: string, state: Json) {
-    this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
+  private writeRecords(records: DuelRecord[]) {
+    const insert = this.db.prepare('INSERT OR IGNORE INTO duel_records VALUES (?, ?, ?, ?)');
+    const refresh = this.db.prepare(`UPDATE duel_records SET value =
+      json_set(value, '$.inputs', json(?), '$.value.attack', json(?)) WHERE id = ? AND kind = 'breach'`);
+    for (const entry of records) {
+      if (entry.kind === 'breach' && entry.excerptUpdate) {
+        refresh.run(JSON.stringify(entry.inputs), JSON.stringify(entry.value.attack), entry.id);
+      } else {
+        insert.run(entry.id, entry.kind, entry.kind === 'round' ? entry.level : entry.value.level, JSON.stringify(entry));
+      }
+    }
+  }
+
+  webTurn(id: string, state: Json, records: DuelRecord[] = []) {
+    this.transaction(() => {
+      this.writeRecords(records);
+      this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
       .run(id, JSON.stringify({ value: state, group: false, watermark: 0, started: [], revisions: {} }));
+    });
   }
 
   close() {

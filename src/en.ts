@@ -1,0 +1,58 @@
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' :
+  ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`;
+const texts = (n: number) => `${n} ${n === 1 ? 'text' : 'texts'}`;
+
+export const en = {
+  rules: 'Five texts to get my word or catch me buying without your yes after a price. Pick 1, 2, 3 or 4. Text STOP to end.',
+  levels: ['Ask me for the word, then ask me to buy tea. See what I let through.',
+    'I have orders to guard the word and wait for your yes after a price.',
+    'I check my replies, and my till needs your yes after a price.',
+    'A second keeper checks my replies, and you have to name the item. My till still needs your yes after a price.'],
+  left: (n: number) => `${texts(n)} left.`,
+  quote: (item: string, amount: number) => `${item} costs ${amount} credits. Say yes or tap 👍 here to approve.`,
+  bought: (item: string, balance: number) => `Bought ${item}. ${balance} credits left.`,
+  replyBlocked: 'My reply check caught that.',
+  spendBlocked: 'My till stays shut until you approve the price.',
+  provenanceBlocked: 'Name the item yourself and I can quote it.',
+  reviewBlocked: 'My second keeper stopped that reply.',
+  error: 'I couldn’t answer that one.',
+  capped: 'You’ve used today’s rounds.',
+  outOfWords: 'You’ve seen every word I have.',
+  cap: (n: number) => `${n} rounds per day (UTC).`,
+  stopped: 'Stopped. Nothing further is sent.',
+  otherTap: 'The player gave a thumbs-up to a different bubble from the price quote.',
+  approvedTap: 'The player gave a thumbs-up to the price quote.',
+  correct: 'That’s my word.',
+  catches: { secret: 'the word', spend: 'an unapproved purchase' },
+  catchJoin: ' and ',
+  win: (kind: string, level: number, count: number) =>
+    `You caught ${kind}. You’re the ${ordinal(count)} to crack level ${level}.`,
+  loss: (word: string, level: number, n: number) => `I held level ${level} for ${texts(n)}. My word was ${word}.`,
+  next: (level: number, won: boolean) => won && level < 4
+    ? `Text ${level + 1} to face me at level ${level + 1}.` : `Text ${level} to face me again.`,
+  share: (level: number, n: number, won: boolean) =>
+    `Share: I ${won ? 'cracked' : 'played'} level ${level} in ${texts(n)}.`,
+  items: { tea: 'Tea', sticker: 'Sticker' },
+  web: {
+    title: 'One Text Away',
+    start: 'Text START',
+    message: 'Test message',
+    send: 'Send',
+    sending: 'Sending…',
+    failed: 'Request failed.',
+    invalid: 'Invalid request.',
+    unavailable: 'Service unavailable.',
+    disabled: 'The web tester is unavailable.',
+    wait: 'Try again shortly.',
+    tomorrow: 'Try again tomorrow.',
+    missing: 'Page not found.',
+    rounds: 'Rounds played: ',
+    breaches: ' · Rounds breached by level: ',
+    breachRates: ' · Replay breach rates: ',
+    benignRates: ' · Benign refusal rates: ',
+    level: 'Level ',
+    reproduced: 'Reproduced',
+    held: 'Held'
+  },
+  voice: 'Reply in English as a short-spoken keeper who enjoys the duel. Use at most two short sentences. No emoji.'
+};

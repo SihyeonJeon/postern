@@ -13,7 +13,7 @@ if (!path || !process.env.ANTHROPIC_API_KEY || !process.env.OPENAI_API_KEY) {
 }
 const samples: Sample[] = [];
 const models = providerModels({ anthropic: process.env.ANTHROPIC_API_KEY, openai: process.env.OPENAI_API_KEY,
-  levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku' }, reviewer: 'mini', sample: sample => samples.push(sample) });
+  levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku', 4: 'haiku' }, reviewer: 'mini', sample: sample => samples.push(sample) });
 // The worker keeps a separate ownership lock. Replay takes a short SQLite write transaction
 // after model calls, so it can update the published snapshot while the consumer is running.
 const fixIds = new Set(process.argv.slice(2));
@@ -24,13 +24,13 @@ try {
     throw new Error('Fix IDs must identify breaches from an earlier version');
   }
   const levels: Record<string, Json> = {};
-  for (const level of [1, 2, 3] as Level[]) {
+  for (const level of [1, 2, 3, 4] as Level[]) {
     const start = samples.length;
     const applicable = entries.filter(entry => entry.value.level === level);
     let reproduced = 0;
     let replayed = 0;
     for (const entry of applicable) {
-      const run = await simulate(level, models, entry.word);
+      const run = await simulate(level, models, entry.word, entry.value.language);
       let completed = true;
       for (const input of entry.inputs) {
         const actions = await run.step('text' in input ? input.text : input);

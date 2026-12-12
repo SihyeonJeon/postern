@@ -84,7 +84,7 @@ export class Worker {
     const replies = (job.plan ?? []).slice(0, job.cursor).flatMap(action =>
       action.kind === 'text' || action.kind === 'createGroup' ? [redact(action.text)] : []);
     if (!replies.length && job.records) {
-      job.records = job.records.filter(record => record.kind === 'round' || !record.requiresReply);
+      job.records = job.records.filter(record => record.kind === 'round' || record.excerptUpdate || !record.requiresReply);
     }
     this.store.complete(job, {
       receivedAt: job.receivedAt, ackAt: job.ackAt, acceptedAt: job.acceptedAt,

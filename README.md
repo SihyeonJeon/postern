@@ -33,7 +33,7 @@ The brain receives an event and the previous chat JSON value, and returns action
 
 Run `npm run replay` with both model credentials and `STORE_PATH` configured. It replays the private breach records, runs the benign cases and stores the rates for the companion page. Pass confirmed breach IDs after `npm run replay --` to attribute fixes to the current version when those replays hold. A fresh store has no observed breach rate.
 
-The landing page exposes the START link, a web tester and the public counts and breach records. Web tests run in separate sessions. `GET /api/turns` shows up to five completed Linq turns ordered by receipt time with phone numbers, email addresses and links redacted. It omits sender handles, attachment URLs and IDs. Use synthetic text for public proof because free-text redaction covers conventional contact formats. `GET /api/health` reports nearest-rank p50 and p95 for ACK and first successful visible Linq action using the latest 500 completed turns. Each distribution has its own count. ACK records the HTTP server's response finish event. Linq acceptance records an API success. Handset delivery requires separate timing.
+The landing page exposes the START link, a web tester and the public counts and breach records. Web tests run in separate sessions. `GET /api/turns` shows up to five completed Linq turns ordered by receipt time with phone numbers, email addresses and links redacted. In duel mode it returns timing and outcome metadata only. It omits sender handles, attachment URLs and IDs. Use synthetic text for public proof because free-text redaction covers conventional contact formats. `GET /api/health` reports nearest-rank p50 and p95 for ACK and first successful visible Linq action using the latest 500 completed turns. Each distribution has its own count. ACK records the HTTP server's response finish event. Linq acceptance records an API success. Handset delivery requires separate timing.
 
 To subscribe on a live line, use `/api/webhook?version=2026-02-03` as the target. The route also handles the saved `2025-01-01` inbound message shape. Use the same signing secret configured for the subscription. The optional telemetry helper only constructs the organizer's payload. A future authorized integration can pass the ingest key and project ID into the helper server-side and POST to `https://app.merryshipmas.com/api/v1/public/users` with `X-MS-Ingest-Key`. This checkout has no telemetry request path. [Linq webhooks](https://docs.linqapp.com/channel/imessage/guides/webhooks/) · [Organizer brief](https://merryshipmas.com/llms-full.txt)
 
@@ -58,6 +58,34 @@ Vercel Functions provides instance-local scratch storage. Its `waitUntil` contin
 - The contract gives message and poll idempotency fields without a published retention window. Tapbacks, edits, typing and read lack such fields. After a timeout, confirm delivery or resulting chat state through Linq before resending. Verify a genuine retry has the expected stable IDs and refreshed signature timestamp, and verify outgoing activity stays outside the brain.
 - Activate the dedicated line and sign the subscription with the live secret. Check link composer on iPhone, first contact via START, then a follow-up from the same participant. Record webhook ACK, API acceptance and visible reply separately. Test authorized +82 participation and any fallback only if the operator intends to use them.
 - From a second iPhone, check separate chats and group create/send once member eligibility is confirmed. Verify speaker attribution, ignored unmentioned conversation, mention-triggered replies, thread placement, typing, read state, tapback add/remove, text edit, poll creation and vote add/remove, and received and sent media. A successful API response can precede failure or handset rendering.
-- Once the public route is active, verify the public page and health are HTTP 200, the tester uses the chosen brain, and five sample turns redact cleanly. Film 60 seconds on iPhone covering START, the chosen workflow, the reply and companion proof. Optional telemetry still needs a project ID, ingest key and an authorized test request.
+- Once the public route is active, verify the public page and health are HTTP 200, the tester uses the chosen brain, and five sample turns expose only metadata. Film 60 seconds on iPhone covering START, the chosen workflow, the reply and companion proof. Optional telemetry still needs a project ID, ingest key and an authorized test request.
 
 The API source for these shapes is the saved Linq v3 OpenAPI YAML at `../../linq-tech/sources/linq-api-v3.yaml` (SHA-256 `09e5946cde512d8661eebe377761c3cc4d1d4f47343d0c032489099df9756c12`). [Linq documentation index](https://docs.linqapp.com/channel/imessage/llms.txt)
+
+### Hosting
+
+Run one instance with Node 24.12 or later and a writable persistent directory.
+Set `STORE_PATH` to the SQLite file in that directory, `PORT` to the assigned port,
+`HOST` to the bind address, and `DUEL_PUBLIC_URL` to the approved HTTPS URL.
+Set `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` in the environment. Set
+`DUEL_WEB_SESSION_KEY` to a stable random secret if web session tokens must
+survive process restarts. The tester keeps the token in memory for the open page. The health route
+is `/api/health`.
+
+On the existing server, start `node src/main.ts` using the process in `Procfile` and
+route HTTPS to the listener. On a container host, build with `docker build -t
+one-text-away .` and mount persistent storage at `/app/data` writable by the
+container's `node` user (UID 1000), or set `STORE_PATH` to another writable mount.
+A host that supports Procfiles can use the same start command with `HOST=0.0.0.0`.
+For iMessage, configure the existing Linq webhook and outbound settings before
+enabling sends. Leave sends disabled for web-only review.
+
+To hide a breach excerpt, set `hideExcerpt` to true on its private SQLite record.
+The breach stays in the count and log. With the service stopped, an authorized
+operator can update the chosen record using a bound ID parameter:
+
+```sql
+UPDATE duel_records
+SET value = json_set(value, '$.hideExcerpt', json('true'))
+WHERE kind = 'breach' AND id = :breach_id;
+```

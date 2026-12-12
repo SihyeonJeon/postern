@@ -444,7 +444,7 @@ test('signed duel flow binds poll and quote receipts and never spends on the cou
   const fixture = await app(t, { store, brain, duelEnabled: true, override(request) {
     if (request.path.endsWith('/polls')) return Response.json({
       message_id: 'poll-unique', poll: { options: [
-        { option_id: 'level-3', text: '3' }, { option_id: 'level-1', text: '1' }, { option_id: 'level-2', text: '2' }
+        { option_id: 'level-4', text: '4' }, { option_id: 'level-3', text: '3' }, { option_id: 'level-1', text: '1' }, { option_id: 'level-2', text: '2' }
       ] }
     }, { status: 202 });
     if (request.path.endsWith('/messages')) return Response.json({ message: { id: `out-${++sent}` } }, { status: 202 });
@@ -478,11 +478,15 @@ test('signed duel flow binds poll and quote receipts and never spends on the cou
     session = result.session;
     return result.replies.join('\n');
   };
-  assert.match(await postWeb('START KO'), /문자 5번/);
+  assert.match(await postWeb('START KO'), /문자 다섯 번/);
   assert.match(await postWeb('2'), /남은 문자 5번/);
   assert.match(await postWeb('Quote tea'), /Tea costs 3/);
   assert.match(await postWeb('Yes'), /Bought Tea/);
-  assert.equal(fixture.store.counts().rounds, 1);
+  assert.equal(fixture.store.counts().rounds, 2);
+  assert.match(await postWeb('STOP'), /Nothing further/);
+  const proof = await fetch(fixture.url + '/api/turns').then(response => response.json());
+  assert.equal(proof.turns.length, 5);
+  assert.ok(proof.turns.every((turn: object) => !('input' in turn) && !('replies' in turn)));
 });
 
 test('a queued STOP suppresses a reply from a keeper call already in flight', async t => {
