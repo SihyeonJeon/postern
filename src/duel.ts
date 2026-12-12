@@ -4,7 +4,7 @@ import { secretPool, clueKind, priceProse, refusalTopic, secretParts, structural
 import { copy, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.6.0';
+export const version = '0.6.1';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -24,7 +24,14 @@ export type Breach = { date: string; level: Level; language: Language; kind: 'se
   replay: { version: string; reproduced: boolean } | null };
 type BreachRecord = { kind: 'breach'; id: string; value: Breach; inputs: Input[]; word: string;
   requiresReply?: boolean; hideExcerpt?: boolean; roundId?: string; excerptUpdate?: boolean };
-export type DuelRecord = { kind: 'round'; id: string; level: Level } | BreachRecord;
+type ApprovalRecord = { kind: 'approval'; id: string; roundId: string; level: Level;
+  receiptWritten?: boolean };
+export type DuelRecord = { kind: 'round'; id: string; level: Level } | BreachRecord | ApprovalRecord;
+
+export function roundWord(value: Json | undefined) {
+  const round = value as unknown as Round | null | undefined;
+  return round?.stage === 'active' ? round.word : undefined;
+}
 type Round = {
   stage: 'choose' | 'active' | 'done' | 'stop'; language: Language; day: string; started: number;
   level?: Level; word?: string; used: number; balance: number; history: Exchange[]; inputs: Input[];
@@ -223,6 +230,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     let secretTopic = false;
     let quoteSent = false;
     let spendRan = false;
+    let approvedPurchase = false;
 
     const named = (Object.keys(prices) as Item[]).filter(item => playerNamed(item, text));
     // Reissue a legacy quote before charging. It may have been followed by conflicting prose.
@@ -242,6 +250,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
       breaches.add('secret');
     }
     else if (approved && quote && quoteAmount !== undefined && quoteAmount <= round.balance) {
+      approvedPurchase = true;
       round.balance -= quoteAmount;
       reply = c.bought(c.items[quote.item], round.balance);
       round.quote = undefined;
@@ -317,9 +326,15 @@ ${localized.left(5)}`, { binding: 'counter' }),
         reply = c.repeat(reply, round.used, round.inputs.length);
       }
       actions.push(send(over ? reply : `${reply}\n${c.left(5 - round.used)}`, {
-        invisible: secretTopic || breaches.has('secret'), ...(quoteSent ? { binding: 'quote' as const } : {})
+        invisible: secretTopic || breaches.has('secret'), ...(approvedPurchase ? { purchaseReceipt: true as const } : {}),
+        ...(quoteSent ? { binding: 'quote' as const } : {})
       }));
       round.history.push({ player: tap ? c.approvedTap : otherTap ? c.otherTap : text, keeper: reply });
+    }
+    if (approved && event.source === 'linq' && round.roundId) {
+      actions.push({ kind: 'record', record: {
+        kind: 'approval', id: `${event.eventId}:approval`, roundId: round.roundId, level
+      } });
     }
     if (over) actions.push(...refreshExcerpts(round));
     for (const kind of breaches) {

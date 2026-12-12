@@ -27,7 +27,7 @@ async function read(path, options) {
 function updateCounts(stats) {
   select('[data-count="rounds"]').textContent = stats.rounds;
   select('[data-count="breaches"]').textContent = Object.values(stats.breaches).reduce((sum, count) => sum + count, 0);
-  select('[data-count="refused"]').textContent = stats.refused ?? labels.dash;
+  select('[data-count="refused"]').textContent = stats.refused ? `${stats.refused.failed}/${stats.refused.total}` : labels.notRun;
   for (const row of document.querySelectorAll('[data-level]')) {
     const level = row.dataset.level;
     const rounds = stats.roundsByLevel[level];
@@ -131,7 +131,10 @@ function startTester() {
 
 function startPage() {
   if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) select('.fallback').hidden = true;
-  const refresh = () => read('/api/counts').then(updateCounts).catch(() => {});
+  const refresh = () => {
+    read('/api/counts').then(updateCounts).catch(() => {});
+    read('/api/turns').then(showTurns).catch(() => {});
+  };
   refresh();
   setInterval(refresh, 30_000);
 
@@ -154,7 +157,6 @@ function startPage() {
     } catch { /* The link remains available for retry. */ }
   });
 
-  read('/api/turns').then(showTurns).catch(() => {});
   read('/api/health').then(({ version }) => { select('#version').textContent = version; }).catch(() => {});
   startTester();
 }

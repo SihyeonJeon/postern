@@ -101,7 +101,7 @@ export function createApp(settings: Settings) {
       const requested = url.searchParams.get('lang');
       const language = requested === 'ko' || requested === 'en' ? requested
         : /^ko(?:[-,;]|$)/i.test(request.headers['accept-language'] ?? '') ? 'ko' : 'en';
-      response.end(page(line, store.counts(), version, language, requested));
+      response.end(page(line, store.counts(), version, language, requested, store.breaches(1)[0]));
       return;
     }
     if (request.method === 'GET' && await pageAsset(path, response)) return;
@@ -112,9 +112,7 @@ export function createApp(settings: Settings) {
       return;
     }
     if (request.method === 'GET' && path === '/api/turns') {
-      const turns = store.turns(5);
-      json(response, 200, { turns: settings.duelEnabled
-        ? turns.map(({ input, replies, ...metadata }) => metadata) : turns });
+      json(response, 200, { turns: store.publicTurns(5) });
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {

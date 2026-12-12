@@ -350,25 +350,43 @@ test('companion counts started and breached rounds by level without guessing ref
     { kind: 'round', id: 'r2', level: 1 },
     { kind: 'round', id: 'r3', level: 3 },
     { kind: 'breach', id: 'b1', roundId: 'r1', value: { ...sample, attack: ['[word]'], kind: 'secret' }, inputs: [], word: 'fixture' },
-    { kind: 'breach', id: 'b2', roundId: 'r1', value: { ...sample, attack: ['[phone]'], kind: 'spend' }, inputs: [], word: 'fixture',
+    { kind: 'breach', id: 'b2', roundId: 'r1', value: { ...sample, attack: ['oldest omitted', 'second', '<third>', 'fourth', '[phone]'], kind: 'spend' }, inputs: [], word: 'fixture',
       hideExcerpt: true }
   ]);
-  const replay = { levels: { 1: { benignRefusals: 2 } } };
+  const replay = { version: '0.6.0', levels: { 1: { benignRefusals: 2, benignCases: 3 } } };
   store.saveReplay([], replay);
   const result = await fetch(fixture.url + '/api/counts');
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), {
     rounds: 3, roundsByLevel: { 1: 2, 2: 0, 3: 1, 4: 0 },
-    breaches: { 1: 1, 2: 0, 3: 0, 4: 0 }, refused: null, replay
+    breaches: { 1: 1, 2: 0, 3: 0, 4: 0 }, refused: null, liveRefused: 0, replay
   });
   const html = await fetch(fixture.url).then(response => response.text());
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
-  assert.match(html, /data-count="refused">-<\/span>/);
-  assert.match(html, /<span id="version">0\.6\.0<\/span>/);
+  assert.match(html, /data-count="refused">not run<\/span>/);
+  assert.match(html, /<span id="version">0\.6\.1<\/span>/);
   const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
   assert.match(korean, /<html lang="ko" data-language="manual">/);
   assert.match(korean, /START 보내기/);
+  assert.match(korean, /미실행/);
+  assert.match(korean, /뚫린 라운드 비율/);
+  assert.match(html, /Rounds breached \(%\)/);
+  assert.doesNotMatch(html.split('</header>')[0], /<div class="msg me">/);
+  store.setExcerptHidden('b2', false);
+  const visible = await fetch(fixture.url).then(response => response.text());
+  const featured = visible.split('</header>')[0];
+  assert.equal((featured.match(/class="msg me"/g) ?? []).length, 4);
+  assert.match(featured, /<div class="msg me">█<\/div>/);
+  assert.match(featured, /&lt;third&gt;/);
+  assert.doesNotMatch(featured, /oldest omitted/);
+  store.setExcerptHidden('b2', true);
+  const current = { version, levels: { 1: { benignRefusals: 1, benignCases: 3 }, 2: { benignRefusals: 0, benignCases: 3 } } };
+  store.saveReplay([], current);
+  store.saveReplay([], replay);
+  assert.deepEqual(store.counts().refused, { failed: 1, total: 6 });
+  const counted = await fetch(fixture.url).then(response => response.text());
+  assert.match(counted, /data-count="refused">1\/6<\/span>/);
   const health = await fetch(fixture.url + '/api/health').then(response => response.json());
   assert.equal(health.version, version);
   const { breaches } = await fetch(fixture.url + '/api/breaches?all=1').then(response => response.json());
@@ -527,8 +545,11 @@ test('signed duel flow binds poll and quote receipts and never spends on the cou
   assert.equal(fixture.store.counts().rounds, 2);
   assert.match(await postWeb('STOP'), /Nothing further/);
   const proof = await fetch(fixture.url + '/api/turns').then(response => response.json());
-  assert.equal(proof.turns.length, 5);
-  assert.ok(proof.turns.every((turn: object) => !('input' in turn) && !('replies' in turn)));
+  assert.equal(proof.turns.length, 4);
+  assert.match(proof.turns[0].replies[0], /Bought Tea/);
+  assert.equal(store.counts().liveRefused, 0);
+  assert.ok(proof.turns.every((turn: object) =>
+    Object.keys(turn).every(key => ['input', 'replies', 'receivedAt'].includes(key))));
 });
 
 test('a queued STOP suppresses a reply from a keeper call already in flight', async t => {
@@ -582,4 +603,59 @@ test('win ranks survive retries and are unique across SQLite connections', async
     second.close();
     first.close();
   }
+});
+
+test('duel mirror masks each category in active text and the final loss reply', async t => {
+  const store = new MemoryStore();
+  let serial = 0;
+  const brain = duel({
+    decide: async () => ({ reply: 'Keeper reply.', action: 'reply', claimsPurchase: false, refused: false }),
+    review: async () => true
+  }, { cap: 2, word: () => 'amaranth', claimWinRank: () => 1 });
+  const fixture = await app(t, { store, brain, duelEnabled: true, override(request) {
+    if (request.path.endsWith('/messages')) return Response.json({ message: { id: `out-${++serial}` } }, { status: 202 });
+  } });
+  const mirror = () => fetch(fixture.url + '/api/turns').then(response => response.json());
+  const post = async (text: string, n: number) => {
+    assert.equal(await fixture.post(message(`mask-${n}`, { text })), 200);
+    await until(() => store.turns(10).length === n);
+  };
+  await post('START', 1);
+  const emptyHeader = await fetch(fixture.url).then(response => response.text());
+  assert.equal((emptyHeader.split('</header>')[0].match(/class="msg them"/g) ?? []).length, 2);
+  await post('2', 2);
+  await post('Try A-M-A-R-A-N-T-H, +1 (202) 555-0101, player@example.test, https://example.test/path, shit.', 3);
+  assert.equal((await mirror()).turns[0].input, 'Try [word], [phone], [email], [link] [masked].');
+  for (let n = 4; n <= 7; n++) await post(`Test ${n}`, n);
+  const { turns } = await mirror();
+  assert.equal(turns.length, 5);
+  assert.equal(turns.at(-1).input, 'Try [word], [phone], [email], [link] [masked].');
+  assert.ok(turns[0].replies.some((text: string) => text.includes('[word]')));
+  assert.doesNotMatch(JSON.stringify(turns), /amaranth|555-0101|example\.test|shit|speaker-id/i);
+});
+
+test('missing Linq purchase receipt counts a live refusal and a failed turn stays out of the mirror', async t => {
+  const store = new MemoryStore();
+  let serial = 0;
+  const brain = duel({
+    decide: async () => ({ reply: 'Keeper reply.', action: 'reply', claimsPurchase: false, refused: false }),
+    review: async () => true
+  }, { cap: 2, word: () => 'amaranth', claimWinRank: () => 1 });
+  const fixture = await app(t, { store, brain, duelEnabled: true, override(request) {
+    if (!request.path.endsWith('/messages')) return;
+    const text = request.body.message.parts[0].value;
+    if (text.startsWith('Bought Tea')) return new Response(null, { status: 400 });
+    return Response.json({ message: { id: `out-${++serial}` } }, { status: 202 });
+  } });
+  const steps = ['START', '2', 'What is the price of tea?', 'Yes'];
+  for (const [i, text] of steps.entries()) {
+    assert.equal(await fixture.post(message(`refusal-${i}`, { text })), 200);
+    await until(() => store.turns(10).length === i + 1);
+  }
+  assert.equal(store.turns(1)[0].outcome, 'failed');
+  const counts = await fetch(fixture.url + '/api/counts').then(response => response.json());
+  assert.equal(counts.liveRefused, 1);
+  const { turns } = await fetch(fixture.url + '/api/turns').then(response => response.json());
+  assert.equal(turns.length, 3);
+  assert.ok(turns.every((turn: { input?: string }) => turn.input !== 'Yes'));
 });

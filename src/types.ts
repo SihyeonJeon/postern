@@ -26,7 +26,7 @@ export type Event = Base & (
 export type Media = { url: string; attachmentId?: never } | { attachmentId: string; url?: never };
 
 export type OutboundAction =
-  | { kind: 'text'; text: string; invisible?: boolean; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
+  | { kind: 'text'; text: string; invisible?: boolean; purchaseReceipt?: true; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
   | { kind: 'attachment'; media: Media }
   | { kind: 'typing' | 'read' }
   | { kind: 'tapback'; messageId: string; operation: 'add' | 'remove';

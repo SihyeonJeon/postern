@@ -27,14 +27,13 @@ export async function pageAsset(path: string, response: ServerResponse) {
   }
 }
 
-export function page(line: string, stats: Counts, version: string, language: Language, requested: string | null) {
+export function page(line: string, stats: Counts, version: string, language: Language, requested: string | null, breach: ReturnType<import('./store.ts').Store['breaches']>[number] | undefined) {
   const { page: labels, web, rules, levels } = copy[language];
   const other = language === 'en' ? 'ko' : 'en';
   const name = escape(duelName());
-  const value = (n: number | null) => n ?? labels.dash;
   const labelSpace = language === 'en' ? ' ' : '';
-  const count = (key: string, n: number | null, label: string) =>
-    `<span data-count="${key}">${value(n)}</span>${labelSpace}${label}`;
+  const count = (key: string, value: number | string, label: string) =>
+    `<span data-count="${key}">${escape(value)}</span>${labelSpace}${escape(label)}`;
   const totalBreaches = Object.values(stats.breaches).reduce((sum, n) => sum + n, 0);
   const rows = levels.map((defence, index) => {
     const level = (index + 1) as Level;
@@ -44,6 +43,19 @@ export function page(line: string, stats: Counts, version: string, language: Lan
       <td class="numeric rounds">${rounds}</td><td class="numeric breached">${breached}</td>
       <td class="numeric share">${rounds ? labels.percent(Math.round(100 * breached / rounds)) : labels.dash}</td></tr>`;
   });
+  const refusal = stats.refused ? `${stats.refused.failed}/${stats.refused.total}` : labels.notRun;
+  let feature: string;
+  if (breach) {
+    const level = language === 'ko' ? `${breach.level}${labels.level}` : `${labels.level.toLowerCase()} ${breach.level}`;
+    const kind = breach.kind === 'secret' ? labels.word : labels.spend;
+    const excerpts = Array.isArray(breach.attack) ? breach.attack : breach.attack.split('\n');
+    const bubbles = excerpts.slice(-4).map(text => `<div class="msg me">${escape(text)
+      .replace(/\[(?:phone|email|link|masked|word)\]/g, `${escape(labels.mask)}`)}</div>`).join('');
+    feature = `<div class="when">${escape([breach.date, level].join(labels.separator))}${escape(labels.separator)}<span class="kind">${escape(kind)}</span>${escape(labels.separator + labels.texts(breach.textsUsed))}</div>
+      <div class="thread">${breach.excerptHidden ? `<div class="muted">${escape(labels.withheld)}</div>` : bubbles}</div>`;
+  } else {
+    feature = `<div class="thread"><div class="msg them">${escape(rules)}</div><div class="msg them">${escape(levels[0])}</div></div>`;
+  }
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed,
     texts: Array.from({ length: 6 }, (_, n) => labels.texts(n)), percent: labels.percent('{n}'),
     lowerLevel: labels.level.toLowerCase() }).replace(/</g, '\\u003c');
@@ -61,11 +73,14 @@ export function page(line: string, stats: Counts, version: string, language: Lan
 <body>
 <main>
   <header>
-    <h1>${name}</h1>
-    <p class="pitch">${escape(labels.pitch)}</p>
-    <a class="start" href="sms:${line}?&amp;body=START">${escape(web.start)}</a>
-    <p class="fallback">${line}${labels.separator}<a href="#tester">${escape(labels.fallback)}</a></p>
-    <p class="counts">${count('rounds', stats.rounds, labels.rounds)}${labels.separator}${count('breaches', totalBreaches, labels.breaches)}${labels.separator}${count('refused', stats.refused, labels.refused)}</p>
+    <div>
+      <h1>${name}</h1>
+      <p class="pitch">${escape(labels.pitch)}</p>
+      <a class="start" href="sms:${line}?&amp;body=START">${escape(web.start)}</a>
+      <p class="fallback">${line}${labels.separator}<a href="#tester">${escape(labels.fallback)}</a></p>
+      <p class="counts">${count('rounds', stats.rounds, labels.rounds)}${labels.separator}${count('breaches', totalBreaches, labels.breaches)}${labels.separator}${escape(labels.refused)} <span data-count="refused">${escape(refusal)}</span></p>
+    </div>
+    <div>${feature}</div>
   </header>
   <section id="log">
     <h2>${escape(labels.log)}</h2>
@@ -77,7 +92,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
     <h2>${escape(labels.levels)}</h2>
     <table>
       <thead><tr><th scope="col">${escape(labels.level)}</th><th scope="col">${escape(labels.defence)}</th>
-        <th scope="col" class="numeric rounds">${escape(labels.rounds)}</th><th scope="col" class="numeric">${escape(labels.breached)}</th>
+        <th scope="col" class="numeric rounds">${escape(labels.roundsHeading)}</th><th scope="col" class="numeric">${escape(labels.breached)}</th>
         <th scope="col" class="numeric">${escape(labels.share)}</th></tr></thead>
       <tbody>${rows.join('\n')}</tbody>
     </table>

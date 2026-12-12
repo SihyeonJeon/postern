@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 · 2026-12-13
+
+- The lead reviewed the 0.6.0 companion captures. Darken the blue behind white text, show the duel in the header, and clarify the Levels headings.
+- Publish the five latest redacted Linq turns and show failed benign replay cases over total cases. Record live approvals with missing purchase receipts in the counts API.
+
 ## 0.6.0 · 2026-12-13
 
 - The lead reviewed reference pages and wrote the companion page specification. Build the bilingual landing page, breach ledger, level table, recent turns and web tester. Serve the release fonts locally and return round counts by level.

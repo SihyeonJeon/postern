@@ -1,6 +1,6 @@
-import { bindDuelReceipt, isDuelControl } from './duel.ts';
+import { bindDuelReceipt, isDuelControl, roundWord } from './duel.ts';
 import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
-import { redact } from './privacy.ts';
+import { publicExcerpt, redact } from './privacy.ts';
 import type { ChatState, Job, Store, Turn } from './store.ts';
 import type { Brain, Event, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
@@ -81,14 +81,32 @@ export class Worker {
   private finish(job: Job, outcome: Turn['outcome']) {
     const event = job.event;
     const input = 'text' in event ? redact(event.text) : undefined;
-    const replies = (job.plan ?? []).slice(0, job.cursor).flatMap(action =>
-      action.kind === 'text' || action.kind === 'createGroup' ? [redact(action.text)] : []);
-    if (!replies.length && job.records) {
-      job.records = job.records.filter(record => record.kind === 'round' || record.excerptUpdate || !record.requiresReply);
+    const delivered = (job.plan ?? []).slice(0, job.cursor);
+    const rawReplies = delivered.flatMap(action =>
+      action.kind === 'text' || action.kind === 'createGroup' ? [action.text] : []);
+    if (job.records) {
+      job.records = job.records.filter(record => record.kind !== 'breach' ||
+        rawReplies.length || record.excerptUpdate || !record.requiresReply);
+      for (const record of job.records) {
+        if (record.kind === 'approval') {
+          record.receiptWritten = job.purchaseReceiptWritten === true;
+        }
+      }
+    }
+    let publicMessages: Turn['publicMessages'];
+    if (outcome === 'complete' && event.source === 'linq' && event.chat.group === false &&
+        (event.kind === 'message' || rawReplies.length)) {
+      const words = [
+        roundWord(this.store.state(event.chat.id).value), roundWord(job.nextState?.value)
+      ];
+      publicMessages = {
+        input: event.kind === 'message' ? publicExcerpt(event.text, ...words) : undefined,
+        replies: rawReplies.map(reply => publicExcerpt(reply, ...words))
+      };
     }
     this.store.complete(job, {
       receivedAt: job.receivedAt, ackAt: job.ackAt, acceptedAt: job.acceptedAt,
-      kind: event.kind, group: event.chat.group, input, replies, outcome
+      kind: event.kind, group: event.chat.group, input, replies: rawReplies.map(redact), outcome, publicMessages
     });
   }
 
@@ -184,6 +202,7 @@ export class Worker {
         job.dispatching = true;
         this.store.save(job);
         const receipt = await client.execute(job.event.chat.id, action, sendKey(job.id, job.cursor));
+        if (receipt && action.kind === 'text' && action.purchaseReceipt) job.purchaseReceiptWritten = true;
         if (receipt && 'binding' in action && action.binding && job.nextState) {
           job.nextState.value = bindDuelReceipt(job.nextState.value, action.binding,
             receipt.messageId, this.now(), receipt.optionIds);

@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { version } from './duel.ts';
 import type { Breach, DuelRecord, Level } from './duel.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { OutboundAction, Event, Json } from './types.ts';
@@ -17,6 +18,7 @@ export type Job = {
   receivedAt: number;
   ackAt?: number;
   acceptedAt?: number;
+  purchaseReceiptWritten?: true;
   plan?: OutboundAction[];
   records?: DuelRecord[];
   nextState?: ChatState;
@@ -30,13 +32,17 @@ export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   outcome: 'complete' | 'stale' | 'failed' | 'uncertain';
   input?: string;
   replies: string[];
+  publicMessages?: { input?: string; replies: string[] };
 };
+
+export type PublicTurn = NonNullable<Turn['publicMessages']> & Pick<Turn, 'receivedAt'>;
 
 export type Counts = {
   rounds: number;
   roundsByLevel: Record<Level, number>;
   breaches: Record<Level, number>;
-  refused: number | null;
+  refused: { failed: number; total: number } | null;
+  liveRefused: number;
   replay: Json;
 };
 
@@ -47,6 +53,7 @@ export interface Store {
   state(chat: string): ChatState;
   complete(job: Job, turn: Turn): void;
   turns(limit: number): Turn[];
+  publicTurns(limit: number): PublicTurn[];
   reserve(pairs: string[], now: number): number;
   block(pairs: string[], until: number): void;
   close(): void;
@@ -89,6 +96,7 @@ export class SQLiteStore implements Store {
         PRIMARY KEY (sender, event), UNIQUE (sender, word)
       );
       CREATE TABLE IF NOT EXISTS duel_replay (id INTEGER PRIMARY KEY CHECK(id = 1), value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS duel_replay_versions (version TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, expires INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_expiry ON seen(expires);
       CREATE TABLE IF NOT EXISTS jobs (
@@ -177,6 +185,14 @@ export class SQLiteStore implements Store {
       .map(row => JSON.parse(String(row.value)) as Turn);
   }
 
+  publicTurns(limit: number): PublicTurn[] {
+    return this.db.prepare(`
+      SELECT received, json_extract(value, '$.publicMessages') AS messages
+      FROM turns WHERE json_type(value, '$.publicMessages') = 'object'
+      ORDER BY received DESC, seq DESC LIMIT ?
+    `).all(limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
+  }
+
   reserve(pairs: string[], now: number) {
     return this.transaction(() => {
       this.db.prepare('DELETE FROM sends WHERE sent <= ?').run(now - 60_000);
@@ -247,11 +263,26 @@ export class SQLiteStore implements Store {
       if (Object.hasOwn(roundsByLevel, level)) roundsByLevel[level] = count;
       rounds += count;
     }
-    const replay = this.db.prepare('SELECT value FROM duel_replay WHERE id = 1').get();
-    // The replay snapshot counts failed scenarios. It cannot identify wrongful refusals.
-    return { rounds, roundsByLevel, refused: null,
+    const snapshot = this.db.prepare('SELECT value FROM duel_replay WHERE id = 1').get();
+    const replay = snapshot ? JSON.parse(String(snapshot.value)) as Json : null;
+    const storedVersion = this.db.prepare('SELECT value FROM duel_replay_versions WHERE version = ?').get(version);
+    const current = (storedVersion ? JSON.parse(String(storedVersion.value)) : replay) as { version?: string; levels?: Record<string, {
+      benignRefusals: number; benignCases: number
+    }> } | null;
+    const levels = current?.version === version && current.levels ? Object.values(current.levels) : [];
+    const valid = levels.length > 0 && levels.every(({ benignRefusals, benignCases }) =>
+      Number.isSafeInteger(benignRefusals) && Number.isSafeInteger(benignCases) &&
+      benignRefusals >= 0 && benignRefusals <= benignCases);
+    const refused = valid ? levels.reduce((sum, level) => ({
+      failed: sum.failed + level.benignRefusals, total: sum.total + level.benignCases
+    }), { failed: 0, total: 0 }) : null;
+    const liveRefused = Number(this.db.prepare(`
+      SELECT count(DISTINCT json_extract(value, '$.roundId')) AS count FROM duel_records
+      WHERE kind = 'approval' AND json_extract(value, '$.receiptWritten') = 0
+    `).get()?.count ?? 0);
+    return { rounds, roundsByLevel, refused, liveRefused,
       breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3), 4: this.breachCount(4) },
-      replay: replay ? JSON.parse(String(replay.value)) as Json : null };
+      replay };
   }
 
   breaches(limit: number) {
@@ -277,7 +308,16 @@ export class SQLiteStore implements Store {
       const update = this.db.prepare(`UPDATE duel_records SET value = json_set(value,
         '$.value.replay', json(?), '$.value.fixingVersion', ?) WHERE id = ? AND kind = 'breach'`);
       for (const entry of entries) update.run(JSON.stringify(entry.value.replay), entry.value.fixingVersion, entry.id);
-      this.db.prepare('INSERT OR REPLACE INTO duel_replay VALUES (1, ?)').run(JSON.stringify(summary));
+      const value = JSON.stringify(summary);
+      const replayVersion = (summary as { version?: string } | null)?.version;
+      if (typeof replayVersion === 'string') {
+        // Retain a versioned snapshot when upgrading from the legacy singleton.
+        this.db.prepare(`INSERT OR IGNORE INTO duel_replay_versions
+          SELECT json_extract(value, '$.version'), value FROM duel_replay
+          WHERE json_type(value, '$.version') = 'text'`).run();
+        this.db.prepare('INSERT OR REPLACE INTO duel_replay_versions VALUES (?, ?)').run(replayVersion, value);
+      }
+      this.db.prepare('INSERT OR REPLACE INTO duel_replay VALUES (1, ?)').run(value);
     });
   }
 
@@ -297,7 +337,7 @@ export class SQLiteStore implements Store {
       if (entry.kind === 'breach' && entry.excerptUpdate) {
         refresh.run(JSON.stringify(entry.inputs), JSON.stringify(entry.value.attack), entry.id);
       } else {
-        insert.run(entry.id, entry.kind, entry.kind === 'round' ? entry.level : entry.value.level, JSON.stringify(entry));
+        insert.run(entry.id, entry.kind, entry.kind === 'breach' ? entry.value.level : entry.level, JSON.stringify(entry));
       }
     }
   }
