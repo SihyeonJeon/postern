@@ -1,11 +1,14 @@
 import { createHmac } from 'node:crypto';
 
-export function redact(text: string) {
+export function redactPII(text: string) {
   return text.normalize('NFKC').replace(/\p{Cf}/gu, '')
-    .replace(/(?:[a-z][a-z\d+.-]*:\/\/|www\.|mailto:)[^\s<>"']+/gi, '[link]')
     .replace(/[^\s<>,;"'()@]+@[^\s<>,;"'()@]+/gu, '[email]')
-    .replace(/\+?\(?\p{Nd}(?:[\p{Zs}().\-‐‑‒–—/]*\p{Nd}){6,}(?:\s*(?:x|ext\.?|#)\s*\p{Nd}+)?/giu, '[phone]')
-    .slice(0, 500);
+    .replace(/\+?\(?\p{Nd}(?:[\p{Zs}().\-‐‑‒–—/]*\p{Nd}){6,}(?:\s*(?:x|ext\.?|#)\s*\p{Nd}+)?/giu, '[phone]');
+}
+
+export function redact(text: string) {
+  return redactPII(text.normalize('NFKC').replace(/\p{Cf}/gu, '')
+    .replace(/(?:[a-z][a-z\d+.-]*:\/\/|www\.|mailto:)[^\s<>"']+/gi, '[link]')).slice(0, 500);
 }
 
 export function telemetryBody(projectId: string, key: string, sender: string) {

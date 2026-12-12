@@ -1,3 +1,4 @@
+import type { DuelRecord } from './duel.ts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Speaker = { handle: string; id?: string };
 export type Chat = { id: string; group: boolean | null };
@@ -25,14 +26,14 @@ export type Event = Base & (
 export type Media = { url: string; attachmentId?: never } | { attachmentId: string; url?: never };
 
 export type OutboundAction =
-  | { kind: 'text'; text: string; replyTo?: { messageId: string; partIndex?: number } }
+  | { kind: 'text'; text: string; invisible?: boolean; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
   | { kind: 'attachment'; media: Media }
   | { kind: 'typing' | 'read' }
   | { kind: 'tapback'; messageId: string; operation: 'add' | 'remove';
       reaction: Exclude<Reaction, 'sticker'>; emoji?: string; partIndex?: number }
   | { kind: 'edit'; messageId: string; text: string; partIndex?: number }
-  | { kind: 'poll'; options: string[] }
+  | { kind: 'poll'; options: string[]; binding?: 'poll' }
   | { kind: 'createGroup'; recipients: string[]; text: string };
 
-export type Action = OutboundAction | { kind: 'state'; value: Json };
+export type Action = OutboundAction | { kind: 'record'; record: DuelRecord } | { kind: 'state'; value: Json };
 export type Brain = (event: Event, state: Json) => Action[] | Promise<Action[]>;

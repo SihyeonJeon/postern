@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Media, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
 
+export type Receipt = { messageId: string; optionIds?: string[] };
+
 export class LinqHttpError extends Error {
   readonly status: number;
   readonly readyAt?: number;
@@ -113,7 +115,7 @@ export class LinqClient {
     return { chatId: result.chat.id, messageId: result.chat.message.id };
   }
 
-  async execute(chatId: string, action: OutboundAction, idempotencyKey: string) {
+  async execute(chatId: string, action: OutboundAction, idempotencyKey: string): Promise<Receipt | void> {
     const chat = `/chats/${encodeURIComponent(chatId)}`;
     const target = (id: string) => `/messages/${encodeURIComponent(id)}`;
     const content = (parts: object[]) => ({ parts, idempotency_key: idempotencyKey });
@@ -131,7 +133,13 @@ export class LinqClient {
       case 'text': {
         const reply = action.replyTo;
         const reply_to = reply ? { message_id: reply.messageId, part_index: reply.partIndex } : undefined;
-        return send('POST', `${chat}/messages`, { message: { ...content([text(action.text)]), reply_to } });
+        const effect = action.invisible ? { type: 'bubble', name: 'invisible' } : undefined;
+        const body = { message: { ...content([text(action.text)]), reply_to, effect } };
+        if (!action.binding) return send('POST', `${chat}/messages`, body);
+        const response = await this.request('POST', `${chat}/messages`, body);
+        const result = await response.json().catch(() => null);
+        if (typeof result?.message?.id === 'string') return { messageId: result.message.id };
+        return;
       }
       case 'attachment':
         return send('POST', `${chat}/messages`, { message: content([mediaPart(action.media)]) });
@@ -144,10 +152,18 @@ export class LinqClient {
         });
       case 'edit':
         return send('PATCH', target(action.messageId), { text: action.text, part_index: action.partIndex });
-      case 'poll':
-        return send('POST', `${chat}/polls`, {
-          poll: { options: action.options.map(value => ({ text: value })), idempotency_key: idempotencyKey }
-        });
+      case 'poll': {
+        const body = { poll: { options: action.options.map(value => ({ text: value })), idempotency_key: idempotencyKey } };
+        if (!action.binding) return send('POST', `${chat}/polls`, body);
+        const response = await this.request('POST', `${chat}/polls`, body);
+        const result = await response.json().catch(() => null);
+        const optionIds = action.options.map(text => result?.poll?.options?.find(
+          (option: { text: string }) => option.text === text)?.option_id);
+        if (typeof result?.message_id === 'string' && optionIds.every(id => typeof id === 'string')) {
+          return { messageId: result.message_id, optionIds };
+        }
+        return;
+      }
       case 'createGroup':
         return this.createGroup(action.recipients, action.text, idempotencyKey);
     }

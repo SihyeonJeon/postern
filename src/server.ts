@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { page } from './copy.ts';
+import { bindDuelReceipt, version } from './duel.ts';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { LinqClient } from './linq.ts';
@@ -9,7 +11,7 @@ import { Worker } from './worker.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
-  webhookSecret?: string; reorderMs?: number; now?: () => number;
+  webhookSecret?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
 };
 
 class BadRequest extends Error {
@@ -62,39 +64,6 @@ function timing(turns: Turn[], field: 'ackAt' | 'acceptedAt') {
   return { count: values.length, p50: percentile(0.5), p95: percentile(0.95) };
 }
 
-function page(line: string) {
-  return `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>One Text Away</title>
-<main>
-  <h1>One Text Away</h1>
-  <a href="sms:${line}?&amp;body=START">Text START</a>
-  <form id="tester">
-    <label for="message">Test message</label>
-    <textarea id="message" name="text" maxlength="10000" required></textarea>
-    <button>Send</button>
-  </form>
-  <pre id="reply" role="status"></pre>
-</main>
-<script>
-  const form = document.querySelector('#tester');
-  const reply = document.querySelector('#reply');
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    reply.textContent = 'Sending…';
-    try {
-      const response = await fetch('/api/brain', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: new FormData(form).get('text') })
-      });
-      const result = await response.json();
-      reply.textContent = response.ok ? result.replies.join('\\n') : result.error;
-    } catch { reply.textContent = 'Request failed.'; }
-  });
-</script>`;
-}
-
 export function createApp(settings: Settings) {
   const { store, brain, client, line, sendEnabled = false, reorderMs = 150, now = Date.now } = settings;
   if (!/^\+[1-9]\d{1,14}$/.test(line)) throw new Error('Invalid line configuration');
@@ -103,8 +72,13 @@ export function createApp(settings: Settings) {
   }
   const key = settings.webhookSecret ? signingKey(settings.webhookSecret) : undefined;
   if (!Number.isFinite(reorderMs) || reorderMs < 0 || reorderMs > 5000) throw new Error('Invalid reorder window');
-  const worker = new Worker(store, brain, client, sendEnabled, now);
+  const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled);
   let webActive = 0;
+  const webKey = randomBytes(32);
+  const webLocks = new Set<string>();
+  let webDay = '';
+  let webRequests = 0;
+  const sign = (id: string) => createHmac('sha256', webKey).update(id).digest('hex');
   const server = createServer({ requestTimeout: 8000, headersTimeout: 5000 }, (request, response) => {
     const receivedAt = now();
     void route(request, response, receivedAt).catch(error => {
@@ -127,7 +101,7 @@ export function createApp(settings: Settings) {
     }
     if (request.method === 'GET' && path === '/api/health') {
       const turns = store.turns(500);
-      json(response, 200, { status: 'ok', brainReady: Boolean(brain), outboundEnabled: sendEnabled,
+      json(response, 200, { status: 'ok', version, brainReady: Boolean(brain), outboundEnabled: sendEnabled,
         webhookReady: Boolean(key), timingMs: { ack: timing(turns, 'ackAt'), accepted: timing(turns, 'acceptedAt') } });
       return;
     }
@@ -135,23 +109,64 @@ export function createApp(settings: Settings) {
       json(response, 200, { turns: store.turns(5) });
       return;
     }
+    if (request.method === 'GET' && path === '/api/counts') {
+      return json(response, 200, store.counts());
+    }
+    if (request.method === 'GET' && path === '/api/breaches') {
+      return json(response, 200, { breaches: store.breaches(100) });
+    }
     if (request.method === 'POST' && path === '/api/brain') {
       if (!brain) return json(response, 503, { error: 'The web tester is unavailable.' });
       if (webActive >= 4) return json(response, 429, { error: 'Try again shortly.' });
       webActive++;
+      let lock: string | undefined;
       try {
         const input = parse(await rawBody(request));
         const text = (input as { text?: unknown } | null)?.text;
         if (typeof text !== 'string' || !text.trim() || text.length > 10_000) throw new BadRequest(400);
         const id = randomUUID();
+        const supplied = (input as { session?: unknown } | null)?.session;
+        let sessionId = id;
+        if (settings.duelEnabled && supplied !== undefined) {
+          if (typeof supplied !== 'string') throw new BadRequest(400);
+          const [candidate, signature, extra] = supplied.split('.');
+          if (!/^[a-f0-9-]{36}$/.test(candidate) || extra || signature !== sign(candidate)) throw new BadRequest(400);
+          sessionId = candidate;
+        }
+        const session = `web:${sessionId}`;
+        if (settings.duelEnabled) {
+          if (webLocks.has(session)) return json(response, 429, { error: 'Try again shortly.' });
+          const day = new Date(receivedAt).toISOString().slice(0, 10);
+          if (day !== webDay) { webDay = day; webRequests = 0; }
+          if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: 'Try again tomorrow.' });
+          webRequests++;
+          webLocks.add(session);
+          lock = session;
+        }
         const event: Event = {
           source: 'web', kind: 'message', messageId: id, eventId: id,
-          speaker: { handle: 'web' }, chat: { id, group: false },
+          speaker: { handle: 'web' }, chat: { id: session, group: false },
           occurredAt: receivedAt, late: false, text, attachments: [], mentioned: false
         };
-        const actions = await brain(event, null);
-        json(response, 200, { replies: actions.flatMap(action => action.kind === 'text' ? [action.text] : []) });
-      } finally { webActive--; }
+        const actions = await brain(event, settings.duelEnabled ? store.state(session).value : null);
+        const next = actions.findLast(action => action.kind === 'state');
+        if (settings.duelEnabled && next) {
+          for (const action of actions) {
+            if (action.kind === 'text' && action.binding) {
+              bindDuelReceipt(next.value, action.binding, id, now());
+            }
+          }
+          store.webTurn(session, next.value);
+        }
+        json(response, 200, {
+          replies: actions.flatMap(action => action.kind === 'text' ?
+            [action.text] : []),
+          ...(settings.duelEnabled ? { session: `${sessionId}.${sign(sessionId)}` } : {})
+        });
+      } finally {
+        if (lock) webLocks.delete(lock);
+        webActive--;
+      }
       return;
     }
     if (request.method === 'POST' && path === '/api/webhook') {

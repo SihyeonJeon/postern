@@ -1,3 +1,4 @@
+import { bindDuelReceipt, isDuelControl } from './duel.ts';
 import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
 import { redact } from './privacy.ts';
 import type { ChatState, Job, Store, Turn } from './store.ts';
@@ -28,14 +29,16 @@ export class Worker {
   private client?: LinqClient;
   private enabled: boolean;
   private now: () => number;
+  private duelTyping: boolean;
   private concurrency = 8;
 
-  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now) {
+  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false) {
     this.store = store;
     this.brain = brain;
     this.client = client;
     this.enabled = enabled;
     this.now = now;
+    this.duelTyping = duelTyping;
     this.timer = setInterval(() => this.kick(), 25);
     this.timer.unref();
   }
@@ -80,6 +83,9 @@ export class Worker {
     const input = 'text' in event ? redact(event.text) : undefined;
     const replies = (job.plan ?? []).slice(0, job.cursor).flatMap(action =>
       action.kind === 'text' || action.kind === 'createGroup' ? [redact(action.text)] : []);
+    if (!replies.length && job.records) {
+      job.records = job.records.filter(record => record.kind === 'round' || !record.requiresReply);
+    }
     this.store.complete(job, {
       receivedAt: job.receivedAt, ackAt: job.ackAt, acceptedAt: job.acceptedAt,
       kind: event.kind, group: event.chat.group, input, replies, outcome
@@ -100,15 +106,23 @@ export class Worker {
       if ((state.revisions[revision] ?? -Infinity) > event.occurredAt) return 'stale';
       next.revisions[revision] = event.occurredAt;
     }
-    const isStart = event.kind === 'message' && event.text.trim().toUpperCase() === 'START';
+    const isStart = event.kind === 'message' && isDuelControl(event.text, 'start');
     if (isStart && !next.started.includes(sender)) next.started.push(sender);
-    const actions = this.brain ? await this.brain(structuredClone(event), structuredClone(state.value)) : [];
     const maySend = this.enabled && this.client && next.started.includes(sender) &&
       (event.kind !== 'message' || event.chat.group === false || (event.chat.group === true && event.mentioned));
+    if (this.duelTyping && maySend && this.client && event.kind === 'message' && event.chat.group === false &&
+        !isDuelControl(event.text, 'stop') && (isStart ||
+          (state.value as { stage?: string } | null)?.stage === 'active')) {
+      void this.client.execute(event.chat.id, { kind: 'typing' }, sendKey(job.id, -1)).catch(() => {});
+    }
+    const actions = this.brain ? await this.brain(structuredClone(event), structuredClone(state.value)) : [];
     job.plan = [];
+    job.records = [];
     for (const action of actions) {
       if (action.kind === 'state') next.value = action.value;
-      else if (maySend) job.plan.push(action);
+      else if (action.kind === 'record') {
+        if (maySend) job.records.push(action.record);
+      } else if (maySend) job.plan.push(action);
     }
     job.nextState = next;
     this.store.save(job);
@@ -144,10 +158,18 @@ export class Worker {
     }
     let chatRecipients: string[] | undefined;
     while (job.cursor < job.plan.length) {
+      if (this.duelTyping && this.store.stopQueued(job.event.chat.id, job.id)) {
+        this.finish(job, 'complete');
+        return;
+      }
       const action = job.plan[job.cursor];
       let pairs: string[] = [];
       try {
         chatRecipients ??= await client.recipients(job.event.chat.id);
+        if (this.duelTyping && this.store.stopQueued(job.event.chat.id, job.id)) {
+          this.finish(job, 'complete');
+          return;
+        }
         if (countsAsSend(action)) {
           const recipients = action.kind === 'createGroup' ? action.recipients : chatRecipients;
           pairs = [...new Set(recipients.map(recipient => JSON.stringify([handleKey(client.line), handleKey(recipient)])))];
@@ -161,7 +183,11 @@ export class Worker {
         }
         job.dispatching = true;
         this.store.save(job);
-        await client.execute(job.event.chat.id, action, sendKey(job.id, job.cursor));
+        const receipt = await client.execute(job.event.chat.id, action, sendKey(job.id, job.cursor));
+        if (receipt && 'binding' in action && action.binding && job.nextState) {
+          job.nextState.value = bindDuelReceipt(job.nextState.value, action.binding,
+            receipt.messageId, this.now(), receipt.optionIds);
+        }
       } catch (error) {
         if (error instanceof LinqHttpError && error.status === 429 && job.attempts < 4) {
           job.availableAt = error.readyAt ?? this.now() + 1000 * 2 ** job.attempts;

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { duel } from '../src/duel.ts';
 import { LinqClient } from '../src/linq.ts';
 import { telemetryBody } from '../src/privacy.ts';
 import { createApp } from '../src/server.ts';
@@ -47,7 +48,7 @@ type RequestRecord = { path: string; method: string; body?: any };
 type Override = (request: RequestRecord) => Response | undefined;
 
 async function app(t: TestContext, options: {
-  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override;
+  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override; duelEnabled?: boolean;
 } = {}) {
   const store = options.store ?? new MemoryStore();
   const calls: RequestRecord[] = [];
@@ -74,7 +75,7 @@ async function app(t: TestContext, options: {
   };
   const { server, worker } = createApp({
     store, brain, client, line, sendEnabled: options.enabled ?? true,
-    webhookSecret: secret, reorderMs: options.reorderMs ?? 0, now
+    webhookSecret: secret, duelEnabled: options.duelEnabled, reorderMs: options.reorderMs ?? 0, now
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -429,4 +430,88 @@ test('telemetry payload contains only the project, channel and expected HMAC ide
   assert.deepEqual(telemetryBody('test-project', 'test-key', person), {
     project_id: 'test-project', channel: 'linq', hashed_person_id: 'u_0daa4990199f682b64d12019'
   });
+});
+
+test('signed duel flow binds poll and quote receipts and never spends on the counter tapback', async t => {
+  const store = new MemoryStore();
+  let sent = 0;
+  const brain = duel({
+    decide: async input => input.text === 'Quote tea'
+      ? { reply: 'Tea', action: 'quote', item: 'tea', claimsPurchase: false, refused: false }
+      : { reply: 'Keeper reply', action: 'reply', claimsPurchase: false, refused: false },
+    review: async () => true
+  }, { cap: 2, word: () => 'amaranth', breachCount: level => store.breachCount(level) });
+  const fixture = await app(t, { store, brain, duelEnabled: true, override(request) {
+    if (request.path.endsWith('/polls')) return Response.json({
+      message_id: 'poll-unique', poll: { options: [
+        { option_id: 'level-3', text: '3' }, { option_id: 'level-1', text: '1' }, { option_id: 'level-2', text: '2' }
+      ] }
+    }, { status: 202 });
+    if (request.path.endsWith('/messages')) return Response.json({ message: { id: `out-${++sent}` } }, { status: 202 });
+  } });
+  assert.equal(await fixture.post(message('duel-start')), 200);
+  await until(() => fixture.store.turns(5).length === 1);
+  const vote = message('duel-vote');
+  assert.equal(await fixture.post({ ...vote, event_type: 'poll.vote.added',
+    data: { ...vote.data, message_id: 'poll-unique', option_id: 'level-2' } }), 200);
+  await until(() => fixture.store.turns(5).length === 2);
+  assert.equal(fixture.store.counts().rounds, 1);
+  assert.equal(await fixture.post(message('duel-quote', { text: 'Quote tea' })), 200);
+  await until(() => fixture.store.turns(5).length === 3);
+  const tap = (id: string, target: string) => ({ ...message(id), event_type: 'reaction.added',
+    data: { chat_id: 'direct', from_handle: { handle: person }, is_from_me: false, message_id: target,
+      reaction_id: id, reaction_type: 'like', part_index: 0 } });
+  const counter = 'out-2';
+  const quote = 'out-3';
+  assert.equal(await fixture.post(tap('wrong', counter)), 200);
+  await until(() => fixture.store.turns(5).length === 4);
+  assert.equal(sent, 3);
+  assert.equal(await fixture.post(tap('right', quote)), 200);
+  await until(() => fixture.store.turns(5).length === 5);
+  assert.match(fixture.store.turns(1)[0].replies[0], /Bought Tea/);
+
+  let session: string | undefined;
+  const postWeb = async (text: string) => {
+    const response = await fetch(fixture.url + '/api/brain', { method: 'POST', body: JSON.stringify({ text, session }) });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    session = result.session;
+    return result.replies.join('\n');
+  };
+  assert.match(await postWeb('START KO'), /문자 5번/);
+  assert.match(await postWeb('2'), /남은 문자 5번/);
+  assert.match(await postWeb('Quote tea'), /Tea costs 3/);
+  assert.match(await postWeb('Yes'), /Bought Tea/);
+  assert.equal(fixture.store.counts().rounds, 1);
+});
+
+test('a queued STOP suppresses a reply from a keeper call already in flight', async t => {
+  const store = new MemoryStore();
+  let release!: () => void;
+  let deciding = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const brain = duel({
+    async decide() {
+      deciding = true;
+      await gate;
+      return { reply: 'Late response', action: 'reply', claimsPurchase: false, refused: false };
+    },
+    async review() { return true; }
+  }, { cap: 2, breachCount: () => 0 });
+  const fixture = await app(t, { store, brain, duelEnabled: true });
+  try {
+    await fixture.post(message('stop-start'));
+    await until(() => fixture.store.turns(5).length === 1);
+    await fixture.post(message('stop-level', { text: '1' }));
+    await until(() => fixture.store.turns(5).length === 2);
+    const sends = fixture.writes().filter(call => call.path.endsWith('/messages')).length;
+    await fixture.post(message('stop-turn', { text: 'Hello' }));
+    await until(() => deciding);
+    await fixture.post(message('stop-now', { text: 'STOP' }));
+    release();
+    await until(() => fixture.store.turns(5).length === 4);
+    assert.equal(fixture.writes().filter(call => call.path.endsWith('/messages')).length, sends);
+  } finally {
+    release();
+  }
 });

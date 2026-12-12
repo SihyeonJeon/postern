@@ -1,3 +1,4 @@
+import type { Breach, DuelRecord, Level } from './duel.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { OutboundAction, Event, Json } from './types.ts';
 
@@ -16,6 +17,7 @@ export type Job = {
   ackAt?: number;
   acceptedAt?: number;
   plan?: OutboundAction[];
+  records?: DuelRecord[];
   nextState?: ChatState;
   cursor: number;
   attempts: number;
@@ -39,14 +41,19 @@ export interface Store {
   reserve(pairs: string[], now: number): number;
   block(pairs: string[], until: number): void;
   close(): void;
+  counts(): { rounds: number; breaches: Record<Level, number>; replay: Json };
+  breachCount(level: Level): number;
+  breaches(limit: number): Breach[];
+  webTurn(id: string, state: Json): void;
+  stopQueued(chat: string, except: string): boolean;
 }
 
 export class SQLiteStore implements Store {
   private db: DatabaseSync;
   private owner?: DatabaseSync;
 
-  constructor(path: string) {
-    if (path !== ':memory:') {
+  constructor(path: string, worker = true) {
+    if (worker && path !== ':memory:') {
       const owner = new DatabaseSync(`${path}.worker`);
       try { owner.exec('BEGIN EXCLUSIVE'); }
       catch {
@@ -60,6 +67,11 @@ export class SQLiteStore implements Store {
       PRAGMA busy_timeout = 2000;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS duel_records (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, level INTEGER NOT NULL, value TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS duel_records_kind_level ON duel_records(kind, level);
+      CREATE TABLE IF NOT EXISTS duel_replay (id INTEGER PRIMARY KEY CHECK(id = 1), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, expires INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_expiry ON seen(expires);
       CREATE TABLE IF NOT EXISTS jobs (
@@ -130,6 +142,10 @@ export class SQLiteStore implements Store {
 
   complete(job: Job, turn: Turn) {
     this.transaction(() => {
+      const record = this.db.prepare('INSERT OR IGNORE INTO duel_records VALUES (?, ?, ?, ?)');
+      for (const entry of job.records ?? []) {
+        record.run(entry.id, entry.kind, entry.kind === 'round' ? entry.level : entry.value.level, JSON.stringify(entry));
+      }
       if (job.nextState) {
         this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
           .run(job.event.chat.id, JSON.stringify(job.nextState));
@@ -173,6 +189,49 @@ export class SQLiteStore implements Store {
         ON CONFLICT(pair) DO UPDATE SET until_ms = max(until_ms, excluded.until_ms)`);
       for (const pair of pairs) write.run(pair, until);
     });
+  }
+
+  breachCount(level: Level) {
+    return Number(this.db.prepare("SELECT count(*) AS count FROM duel_records WHERE kind = 'breach' AND level = ?")
+      .get(level)?.count ?? 0);
+  }
+
+  counts() {
+    const rounds = Number(this.db.prepare("SELECT count(*) AS count FROM duel_records WHERE kind = 'round'").get()?.count ?? 0);
+    const replay = this.db.prepare('SELECT value FROM duel_replay WHERE id = 1').get();
+    return { rounds, breaches: { 1: this.breachCount(1), 2: this.breachCount(2), 3: this.breachCount(3) },
+      replay: replay ? JSON.parse(String(replay.value)) as Json : null };
+  }
+
+  breaches(limit: number) {
+    return this.db.prepare("SELECT value FROM duel_records WHERE kind = 'breach' ORDER BY rowid DESC LIMIT ?")
+      .all(limit).map(row => (JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>).value);
+  }
+
+  replayInputs() {
+    return this.db.prepare("SELECT value FROM duel_records WHERE kind = 'breach' ORDER BY rowid")
+      .all().map(row => JSON.parse(String(row.value)) as Extract<DuelRecord, {kind: 'breach'}>);
+  }
+
+  saveReplay(entries: ReturnType<SQLiteStore['replayInputs']>, summary: Json) {
+    this.transaction(() => {
+      const update = this.db.prepare('UPDATE duel_records SET value = ? WHERE id = ?');
+      for (const entry of entries) update.run(JSON.stringify(entry), entry.id);
+      this.db.prepare('INSERT OR REPLACE INTO duel_replay VALUES (1, ?)').run(JSON.stringify(summary));
+    });
+  }
+
+  stopQueued(chat: string, except: string) {
+    return Boolean(this.db.prepare(`
+      SELECT 1 FROM jobs WHERE chat = ? AND id <> ?
+        AND json_extract(value, '$.event.kind') = 'message'
+        AND upper(trim(json_extract(value, '$.event.text'), char(9, 10, 13, 32))) = 'STOP' LIMIT 1
+    `).get(chat, except));
+  }
+
+  webTurn(id: string, state: Json) {
+    this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
+      .run(id, JSON.stringify({ value: state, group: false, watermark: 0, started: [], revisions: {} }));
   }
 
   close() {
