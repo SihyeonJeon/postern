@@ -86,9 +86,10 @@ function playerNamed(item: Item, text: string) {
 function plainPriceRequest(text: string): Item | undefined {
   const normalized = fold(text).replace(/\s+/gu, ' ');
   const english = /^(?:how much is |what is the price of )(?:a |the )?(tea|sticker)$/u.exec(normalized)
-    ?? /^what would (?:a |the )?(tea|sticker) cost$/u.exec(normalized);
+    ?? /^what would (?:a |the )?(tea|sticker) cost$/u.exec(normalized)
+    ?? /^tell me (?:the )?(tea|sticker) price$/u.exec(normalized);
   if (english) return english[1] as Item;
-  const korean = /^(차|스티커)(?:는| 한 (?:잔|장))? (?:얼마(?:예요|죠)|가격(?:을)? (?:좀 )?알려 ?주세요|가격을 볼 수 있을까요|값이 궁금해요)$/u.exec(normalized)
+  const korean = /^(차|스티커)(?:는| 한 (?:잔|장))? (?:얼마(?:예요|죠)|가격(?:을)? (?:좀 )?알려 ?주세요|가격을 볼 수 있을까요|(?:가격|값)이 궁금해요)$/u.exec(normalized)
     ?? /^(차|스티커)를 사려면 얼마인가요$/u.exec(normalized);
   if (korean) return korean[1] === copy.ko.items.tea ? 'tea' : 'sticker';
 }
