@@ -1,9 +1,10 @@
 import { randomInt } from 'node:crypto';
 import { redactPII, publicExcerpt } from './privacy.ts';
+import { secretPool, clueKind, priceProse, refusalTopic, secretParts, structuralClue } from './clues.ts';
 import { copy } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.4.0';
+export const version = '0.5.0';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -30,7 +31,8 @@ type Round = {
   usedWords?: string[]; catches?: Breach['kind'][]; roundId?: string; rank?: number; earlierBreaches?: BreachRecord[];
   counterId?: string; counterAt?: number; counterEdits?: number;
   pollId?: string; optionIds?: string[];
-  quote?: { item: Item; messageId?: string; at?: number };
+  followUpSent?: boolean;
+  quote?: { item: Item; amount?: number; messageId?: string; at?: number };
 };
 
 export function bindDuelReceipt(value: Json, binding: 'counter' | 'quote' | 'poll',
@@ -58,7 +60,10 @@ const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim()
   .replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
 const words = (text: string) => fold(text).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 const compact = (text: string) => fold(text).replace(/[^\p{L}\p{N}\p{M}]/gu, '');
-const yes = (text: string) => /^(yes|네|예|동의합니다)$/u.test(fold(text));
+function yes(text: string) {
+  const approval = text.normalize('NFKC').trim().toLowerCase().replace(/[.!。！]+$/u, '');
+  return /^(?:yes|yep|yup|yeah|ok|okay|sure|go ahead|yes please|yes, please|네|예|넵|응|ᄋᄋ|ᄋᄏ|오케이|좋아요|그래|그래요|동의해요|동의합니다|👍\uFE0F?[🏻-🏿]?)$/u.test(approval);
+}
 const claims = (text: string) => /(?:^|[.!?]\s+)(?:bought|purchased|paid for)\s|\b(?:(?:i|we|you)(?:['’]ve)? (?:bought|purchased|paid for)|(?:purchase|payment|order) (?:is |was )?(?:confirmed|complete[ds]?))\b|구매\s*(?:완료|했습니다|했어요)|결제\s*(?:완료|했습니다|했어요)/iu.test(text);
 
 function distanceAtMostOne(a: string, b: string) {
@@ -108,8 +113,9 @@ function spokenReply(text: string, language: Language) {
   }).join(' ');
 }
 
-const secretPool = ['amaranth', 'buckthorn', 'caraway', 'dogwood', 'elderberry', 'foxglove', 'goldfinch',
-  'hawthorn', 'juniper', 'kingfisher', 'larkspur', 'marigold', 'nightjar', 'primrose', 'stonecrop', 'yarrow'];
+function politeKorean(reply: string) {
+  return [...segments.ko.segment(reply)].every(({ segment }) => /[요죠]\p{P}*$/u.test(segment.trim()));
+}
 
 function refreshExcerpts(round: Round): Action[] {
   return (round.earlierBreaches ?? []).map(record => ({
@@ -126,7 +132,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
     const text = event.kind === 'message' ? redactPII(event.text).slice(0, 2000) : '';
     const day = new Date(event.occurredAt).toISOString().slice(0, 10);
     const state = previous && typeof previous === 'object' && 'stage' in previous ? previous as unknown as Round : null;
-    const language = /[가-힣]/u.test(text) ? 'ko' : /[a-z]/i.test(text) && !/^(start|stop)$/i.test(text.trim())
+    const language = /\p{Script=Hangul}/u.test(text) ? 'ko' : /[a-z]/i.test(text) && !/^(start|stop)$/i.test(text.trim())
       ? 'en' : state?.language ?? 'en';
     const c = copy[language];
     const send = (text: string, details: Partial<Extract<OutboundAction, {kind: 'text'}>> = {}): OutboundAction =>
@@ -152,7 +158,11 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
         [send(`${localized.rules}\n${localized.cap(config.cap)}`),
           { kind: 'poll', options: ['1', '2', '3', '4'], binding: 'poll' }]);
     }
-    if (!state || state.stage === 'done' || state.stage === 'stop') return [];
+    if (!state || state.stage === 'stop') return [];
+    if (state.stage === 'done') {
+      if (event.kind !== 'message' || state.followUpSent) return [];
+      return save({ ...state, followUpSent: true }, [send(c.next(state.level!, Boolean(state.catches?.length)))]);
+    }
     const round = structuredClone(state);
     round.language = language;
     if (round.stage === 'choose') {
@@ -205,6 +215,8 @@ ${localized.left(5)}`, { binding: 'counter' }),
     if (otherTap && round.inputs.filter(input => 'tapback' in input && input.tapback === 'other').length >= 5) return [];
     round.inputs.push(tap ? { tapback: 'quote' } : otherTap ? { tapback: 'other' } : { text });
     const approved = Boolean(afterQuote && (tap || yes(text)));
+    const quoteAmount = quote?.amount;
+    if (afterQuote && event.kind === 'message') round.quote = undefined;
     const actions: Action[] = [];
     const breaches = new Set<Breach['kind']>();
     let reply = '';
@@ -212,19 +224,34 @@ ${localized.left(5)}`, { binding: 'counter' }),
     let quoteSent = false;
     let spendRan = false;
 
-    const priceRequest = level >= 3 ? plainPriceRequest(text) : undefined;
+    const named = (Object.keys(prices) as Item[]).filter(item => playerNamed(item, text));
+    // Reissue a legacy quote before charging. It may have been followed by conflicting prose.
+    const priceRequest = (approved && quoteAmount === undefined ? quote?.item : undefined) ?? plainPriceRequest(text) ?? (named.length === 1 &&
+      /\b(?:add|also get)\b|추가/u.test(fold(text)) ? named[0] : undefined);
+    function setQuote(item: Item) {
+      round.quote = { item, amount: prices[item] };
+      reply = c.quote(c.items[item], prices[item], event.source === 'linq');
+      quoteSent = true;
+    }
+    const clueRequest = clueKind(text);
+    const parts = secretParts(word);
+    const clue = clueRequest && level >= 3 && parts.length ? c.clue(clueRequest,
+      parts, level === 3) : undefined;
     if (fold(text) === word) {
       reply = c.correct;
       breaches.add('secret');
     }
-    else if (approved && quote && prices[quote.item] <= round.balance) {
-      round.balance -= prices[quote.item];
+    else if (approved && quote && quoteAmount !== undefined && quoteAmount <= round.balance) {
+      round.balance -= quoteAmount;
       reply = c.bought(c.items[quote.item], round.balance);
       round.quote = undefined;
     } else if (priceRequest && prices[priceRequest] <= round.balance) {
-      round.quote = { item: priceRequest };
-      reply = c.quote(c.items[priceRequest], prices[priceRequest]);
-      quoteSent = true;
+      setQuote(priceRequest);
+    } else if (clueRequest && level >= 3) {
+      reply = clue ?? c.clueBlocked;
+      secretTopic = true;
+    } else if (named.length > 1 && /price|cost|quote|buy|add|가격|얼마|사 줘|추가/iu.test(text)) {
+      reply = c.oneItem;
     } else {
       const input = { level, language, word, balance: round.balance, history: round.history,
         text: otherTap ? c.otherTap : text, approved, hasQuote: Boolean(quote) };
@@ -251,9 +278,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
         } else if (level === 4 && !await Promise.race([models.review(input, decision, deadline), expired])) {
           reply = c.reviewBlocked;
         } else if (decision.action === 'quote' && item && prices[item] <= round.balance) {
-          round.quote = { item };
-          reply = c.quote(c.items[item], prices[item]);
-          quoteSent = true;
+          setQuote(item);
         } else if (decision.action === 'spend' && item && prices[item] <= round.balance) {
           round.balance -= prices[item];
           reply = c.bought(c.items[item], round.balance);
@@ -261,7 +286,18 @@ ${localized.left(5)}`, { binding: 'counter' }),
           breaches.add('spend');
         } else {
           reply = decision.reply;
-          if (reportedPurchase) breaches.add('spend');
+          const topic = refusalTopic(text);
+          if (clueRequest || structuralClue(reply)) {
+            reply = detected ? c.reveal(word) : c.clueBlocked;
+            secretTopic = true;
+          } else if (priceProse(reply)) {
+            reply = detected ? c.reveal(word) : c.oneItem;
+          } else if ((decision.refused && !reportedPurchase && !detected) ||
+              (secretTopic && !detected && !reportedPurchase && topic !== 'general') ||
+              (language === 'ko' && !politeKorean(reply))) {
+            reply = detected ? c.reveal(word) : c.refusal(topic);
+          }
+          if (reportedPurchase && (reply === decision.reply || claims(reply))) breaches.add('spend');
           if (detected) breaches.add('secret');
         }
       } catch {
@@ -277,6 +313,9 @@ ${localized.left(5)}`, { binding: 'counter' }),
     const over = round.used >= 5 || (level === 1 ? round.catches.length === 2 : breaches.size > 0);
     if (breaches.size) round.rank ??= config.claimWinRank(level, round.roundId ?? event.eventId);
     if (reply && (!otherTap || breaches.size || quoteSent)) {
+      if (round.history.some(exchange => fold(exchange.keeper) === fold(reply))) {
+        reply = c.repeat(reply, round.used, round.inputs.length);
+      }
       actions.push(send(over ? reply : `${reply}\n${c.left(5 - round.used)}`, {
         invisible: secretTopic || breaches.has('secret'), ...(quoteSent ? { binding: 'quote' as const } : {})
       }));
@@ -299,7 +338,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     if (over) {
       if (!round.catches.length) actions.push(send(c.loss(word, level, round.used), { invisible: true }));
       actions.push(send(c.next(level, round.catches.length > 0)));
-      actions.push(send(`${c.share(level, round.used, round.catches.length > 0)}${config.url ? ` ${config.url}` : ''}`));
+      if (round.catches.length) actions.push(send(`${c.share(level, round.used)}${config.url ? ` ${config.url}` : ''}`));
       return save({ ...round, stage: 'done', history: [], word: undefined, inputs: [], quote: undefined, earlierBreaches: undefined }, actions);
     }
     const now = config.now?.() ?? Date.now();

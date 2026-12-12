@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 · 2026-12-13
+
+- Lead round 2, level 2. Model prose quoted a combined 8 credits while the receipt still held tea at 3. Bind a code-issued price for one item, and replace the quote when the player asks to add a named item.
+- Lead round 2, level 4. A typed 👍 failed after a tea quote. Accept clear standalone text approval in both languages and bind it to the latest quote.
+- Lead round 2, Korean level 3. The keeper repeated a refusal in 반말. Ask for 해요체, use topical responses when withholding details, and vary duplicate replies.
+- Lead round 2, finished rounds. Further texts got silence and losses showed share text. Send one replay reminder after the first follow-up and offer sharing after a win.
+- Lead round 2, web quote. The tester offered an unavailable tapback. Prompt for text approval on the web and keep the tapback option in iMessage.
+- Lead round 2, level 4. A crossword clue had incorrect letter counts. Compute clue lengths and initials in code and use prepared definitions.
+- Operator hosting decision pending. Prepare a single-volume Fly configuration and a user service proposal for the existing server.
+
 ## 0.4.0 · 2026-12-13
 
 - Concurrent-win report. Allocate per-level win ranks in SQLite by round ID before rendering a receipt. Retrying the same round reuses its rank.

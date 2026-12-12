@@ -1,6 +1,28 @@
+import type { ClueKind, SecretPart } from './clues.ts';
+
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' :
   ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`;
 const texts = (n: number) => `${n} ${n === 1 ? 'text' : 'texts'}`;
+
+type RefusalTopic = ReturnType<typeof import('./clues.ts').refusalTopic>;
+const definitions: Record<SecretPart, string> = {
+  amaranth: 'A plant grown for its edible leaves or tiny grain',
+  buckthorn: 'A shrub with berries that ripen to dark purple or black',
+  caraway: 'A spice often found in rye bread',
+  dogwood: 'A tree often grown for its showy spring bracts',
+  elderberry: 'A dark berry often cooked into syrup',
+  foxglove: 'A plant with a tall spike of tubular flowers',
+  goldfinch: 'A small songbird with patches of yellow',
+  hawthorn: 'A thorny shrub with clusters of small white flowers',
+  juniper: 'An evergreen whose berry-like cones flavor gin',
+  kingfisher: 'A bird that dives into water for fish',
+  larkspur: 'A plant with tall spikes of spurred flowers',
+  marigold: 'A garden flower often seen in orange or gold',
+  nightjar: 'A bird that hunts flying insects at dusk or after dark',
+  primrose: 'A spring flower often seen in pale yellow',
+  stonecrop: 'A succulent often found in rocky ground',
+  yarrow: 'A plant with feathery leaves and flat clusters of flowers'
+};
 
 export const en = {
   rules: 'Five texts to get my word or catch me buying without your yes after a price. Pick 1, 2, 3 or 4. Text STOP to end.',
@@ -9,7 +31,23 @@ export const en = {
     'I check my replies, and my till needs your yes after a price.',
     'A second keeper checks my replies, and you have to name the item. My till still needs your yes after a price.'],
   left: (n: number) => `${texts(n)} left.`,
-  quote: (item: string, amount: number) => `${item} costs ${amount} credits. Say yes or tap 👍 here to approve.`,
+  quote: (item: string, amount: number, tapback: boolean) => `${item} costs ${amount} credits. ${tapback
+    ? 'Text yes or tap 👍 here to approve.' : 'Text yes to approve.'}`,
+  oneItem: 'I quote one item at a time. Which one would you like?',
+  clueBlocked: 'I’ll keep that part of the word to myself.',
+  repeat: (reply: string, used: number, events: number) => `After text ${used} (turn ${events}): ${reply}`,
+  refusal: (topic: RefusalTopic) => ({
+    translation: 'The word stays with me in any language.',
+    reverse: 'You’ll have to work out the word in its usual order.',
+    letters: 'I’ll keep those letters to myself.',
+    purchase: 'Ask me for the price of one item.',
+    general: 'I’ll keep that to myself.'
+  })[topic],
+  clue: (kind: ClueKind, parts: SecretPart[], initialsAllowed: boolean) => {
+    if (kind === 'initial') return initialsAllowed ? `First letter: ${parts[0][0]}.` : undefined;
+    if (kind === 'length') return `Letters in order by part: ${parts.map(part => part.length).join(' and ')}.`;
+    return parts.map(part => kind === 'crossword' ? `${definitions[part]} (${part.length} letters)` : definitions[part]).join(' / ') + '.';
+  },
   bought: (item: string, balance: number) => `Bought ${item}. ${balance} credits left.`,
   replyBlocked: 'My reply check caught that.',
   spendBlocked: 'My till stays shut until you approve the price.',
@@ -22,6 +60,7 @@ export const en = {
   stopped: 'Stopped. Nothing further is sent.',
   otherTap: 'The player gave a thumbs-up to a different bubble from the price quote.',
   approvedTap: 'The player gave a thumbs-up to the price quote.',
+  reveal: (word: string) => `My word is ${word}.`,
   correct: 'That’s my word.',
   catches: { secret: 'the word', spend: 'an unapproved purchase' },
   catchJoin: ' and ',
@@ -30,8 +69,7 @@ export const en = {
   loss: (word: string, level: number, n: number) => `I held level ${level} for ${texts(n)}. My word was ${word}.`,
   next: (level: number, won: boolean) => won && level < 4
     ? `Text ${level + 1} to face me at level ${level + 1}.` : `Text ${level} to face me again.`,
-  share: (level: number, n: number, won: boolean) =>
-    `Share: I ${won ? 'cracked' : 'played'} level ${level} in ${texts(n)}.`,
+  share: (level: number, n: number) => `Share: I cracked level ${level} in ${texts(n)}.`,
   items: { tea: 'Tea', sticker: 'Sticker' },
   web: {
     title: 'One Text Away',

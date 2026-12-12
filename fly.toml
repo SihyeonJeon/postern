@@ -1,0 +1,32 @@
+app = "one-text-away-replace-me"
+primary_region = "nrt"
+
+[build]
+  build-target = "fly"
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "3000"
+  STORE_PATH = "/data/duel/duel.sqlite"
+  DUEL_DAILY_CAP = "10"
+  LINQ_SEND_ENABLED = "false"
+
+[[mounts]]
+  source = "duel_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off"
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

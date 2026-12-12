@@ -3,3 +3,5 @@
 !package.json
 !src/
 !src/**
+!hosting/
+!hosting/fly-start.sh

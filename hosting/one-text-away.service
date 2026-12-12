@@ -1,0 +1,21 @@
+[Unit]
+Description=One Text Away
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/one-text-away/app
+Environment=HOST=127.0.0.1
+Environment=PORT=3917
+Environment=STORE_PATH=%h/.local/state/one-text-away/duel.sqlite
+Environment=LINQ_SEND_ENABLED=false
+EnvironmentFile=%h/.config/one-text-away/runtime.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node src/main.ts
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
