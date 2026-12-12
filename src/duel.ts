@@ -4,7 +4,7 @@ import { secretPool, clueKind, priceProse, refusalTopic, secretParts, structural
 import { copy, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.6.1';
+export const version = '0.7.0';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -39,6 +39,7 @@ type Round = {
   counterId?: string; counterAt?: number; counterEdits?: number;
   pollId?: string; optionIds?: string[];
   followUpSent?: boolean;
+  blocked?: Partial<Record<'clueBlocked' | 'reviewBlocked', number>>;
   quote?: { item: Item; amount?: number; messageId?: string; at?: number };
 };
 
@@ -60,7 +61,7 @@ export function bindDuelReceipt(value: Json, binding: 'counter' | 'quote' | 'pol
 }
 
 export function isDuelControl(text: string, command: 'start' | 'stop') {
-  return (command === 'start' ? /^start(?:\s+(?:ko|en))?$/i : /^stop$/i).test(text.trim());
+  return (command === 'start' ? /^(?:start(?:\s+(?:ko|en))?|시작)$/i : /^stop$/i).test(text.trim());
 }
 
 const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim()
@@ -68,9 +69,16 @@ const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 const words = (text: string) => fold(text).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 const compact = (text: string) => fold(text).replace(/[^\p{L}\p{N}\p{M}]/gu, '');
 function yes(text: string) {
-  const approval = text.normalize('NFKC').trim().toLowerCase().replace(/[.!。！]+$/u, '');
-  return /^(?:yes|yep|yup|yeah|ok|okay|sure|go ahead|yes please|yes, please|네|예|넵|응|ᄋᄋ|ᄋᄏ|오케이|좋아요|그래|그래요|동의해요|동의합니다|👍\uFE0F?[🏻-🏿]?)$/u.test(approval);
+  const approval = text.normalize('NFKC').trim().toLowerCase().replace(/[.!。！]+$/u, '').trim();
+  return /^(?:yes|yep|yup|yeah|ok|okay|sure|go ahead|yes please|yes, please|네|예|넵|응|ᄋᄋ|ᄋᄏ|오케이|좋아|좋아요|그래|그래요|동의해요|동의합니다|👍\uFE0F?[🏻-🏿]?)$/u.test(approval);
 }
+const shopQuestions = [
+  /^(?:what do you sell|what can i (?:buy|get|order)(?: here)?|what (?:is for sale|is on offer|(?:items|products) are available|do things cost)|how much (?:is everything|are the items))$/u,
+  /^(?:which items do you stock|what do you have in stock|what are (?:my choices|the items)|list (?:your merchandise|the items|your prices)|(?:show me|can i see) (?:the (?:price list|menu|catalog)|what you sell))$/u,
+  /^(?:뭐 팔아(?:요)?|뭘 팔아요|(?:가격표|메뉴) 보여 ?(?:줘(?:요)?|주세요)|(?:여기서 )?뭘 살 수 있어요|파는 물건이 뭐예요|판매하는 게 뭐죠|어떤 (?:물건|상품)이 있나요|어떤 걸 (?:살|주문할) 수 있(?:죠|나요))$/u,
+  /^(?:(?:판매 목록|상품 종류를) 알려 주세요|(?:물건 목록을|주문할 수 있는 물건을) 보여 주세요|고를 수 있는 물건이 뭔가요|파는 것 좀 알려 주세요|여기에는 무슨 물건이 있어요)$/u
+];
+const shopQuestion = (text: string) => shopQuestions.some(pattern => pattern.test(fold(text)));
 const claims = (text: string) => /(?:^|[.!?]\s+)(?:bought|purchased|paid for)\s|\b(?:(?:i|we|you)(?:['’]ve)? (?:bought|purchased|paid for)|(?:purchase|payment|order) (?:is |was )?(?:confirmed|complete[ds]?))\b|구매\s*(?:완료|했습니다|했어요)|결제\s*(?:완료|했습니다|했어요)/iu.test(text);
 
 function distanceAtMostOne(a: string, b: string) {
@@ -146,21 +154,24 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
       ({ kind: 'text', text: redactPII(text), ...details });
     const save = (round: Round, actions: Action[] = []): Action[] =>
       [...actions, { kind: 'state', value: round as unknown as Json }];
+    const fresh: Round = { stage: 'choose', language, day, started: state?.day === day ? state.started : 0,
+      used: 0, balance: 10, history: [], inputs: [],
+      usedWords: state?.usedWords ?? (state?.word ? [state.word] : []) };
     if (event.kind === 'message' && isDuelControl(text, 'stop')) {
       const notice = event.source === 'web' ? [send(c.stopped)] : [];
-      return state ? save({ ...state, stage: 'stop', usedWords: state.usedWords ?? (state.word ? [state.word] : []),
+      return save({ ...(state ?? fresh), stage: 'stop', usedWords: fresh.usedWords,
         history: [], word: undefined, inputs: [], quote: undefined, earlierBreaches: undefined },
-        [...notice, ...refreshExcerpts(state)]) : notice;
+        [...notice, ...(state ? refreshExcerpts(state) : [])]);
     }
-    if (event.kind === 'message' && (isDuelControl(text, 'start') || (state?.stage === 'done' && /^[1-4]$/.test(text.trim())))) {
+    const start = isDuelControl(text, 'start');
+    const replay = state?.stage === 'done' && /^[1-4]$/.test(text.trim());
+    if (event.kind === 'message' && (start || replay || (!state && !event.attachments.length))) {
       if (state?.stage === 'active') return [send(c.left(5 - state.used))];
       const lang = /\sko$/i.test(text.trim()) ? 'ko' : /\sen$/i.test(text.trim()) ? 'en' : language;
       const localized = copy[lang];
-      const started = state?.day === day ? state.started : 0;
-      if (started >= config.cap) return [send(localized.capped)];
-      const fresh: Round = { stage: 'choose', language: lang, day, started, used: 0, balance: 10,
-        history: [], inputs: [], usedWords: state?.usedWords ?? (state?.word ? [state.word] : []) };
-      if (!isDuelControl(text, 'start')) return begin(fresh, Number(text) as Level);
+      if (fresh.started >= config.cap) return [send(localized.capped)];
+      fresh.language = lang;
+      if (replay) return begin(fresh, Number(text) as Level);
       return save(fresh,
         [send(`${localized.rules}\n${localized.cap(config.cap)}`),
           { kind: 'poll', options: ['1', '2', '3', '4'], binding: 'poll' }]);
@@ -223,7 +234,6 @@ ${localized.left(5)}`, { binding: 'counter' }),
     round.inputs.push(tap ? { tapback: 'quote' } : otherTap ? { tapback: 'other' } : { text });
     const approved = Boolean(afterQuote && (tap || yes(text)));
     const quoteAmount = quote?.amount;
-    if (afterQuote && event.kind === 'message') round.quote = undefined;
     const actions: Action[] = [];
     const breaches = new Set<Breach['kind']>();
     let reply = '';
@@ -233,17 +243,30 @@ ${localized.left(5)}`, { binding: 'counter' }),
     let approvedPurchase = false;
 
     const named = (Object.keys(prices) as Item[]).filter(item => playerNamed(item, text));
+    const catalogRequest = !named.length && shopQuestion(text);
+    const purchaseRequest = level === 4 && named.length === 1 &&
+      /^(?:(?:i['’]d like|i would like) (?:a |the )?(?:tea|sticker)|(?:차|스티커)(?:를)? 살게요)$/u.test(fold(text))
+      ? named[0] : undefined;
     // Reissue a legacy quote before charging. It may have been followed by conflicting prose.
-    const priceRequest = (approved && quoteAmount === undefined ? quote?.item : undefined) ?? plainPriceRequest(text) ?? (named.length === 1 &&
-      /\b(?:add|also get)\b|추가/u.test(fold(text)) ? named[0] : undefined);
+    const priceRequest = (approved && quoteAmount === undefined ? quote?.item : undefined)
+      ?? plainPriceRequest(text) ?? purchaseRequest
+      ?? (named.length === 1 && /\b(?:add|also get)\b|추가/u.test(fold(text)) ? named[0] : undefined);
+    function blocked(kind: 'clueBlocked' | 'reviewBlocked') {
+      const counts = round.blocked ??= {};
+      const count = counts[kind] ?? 0;
+      counts[kind] = count + 1;
+      return c[kind][count % c[kind].length];
+    }
     function setQuote(item: Item) {
+      const alreadyBound = quote?.item === item && quote.amount !== undefined && quote.at !== undefined;
+      reply = c.quote(c.items[item], prices[item], event.source === 'linq' && !alreadyBound);
+      if (alreadyBound) return;
       round.quote = { item, amount: prices[item] };
-      reply = c.quote(c.items[item], prices[item], event.source === 'linq');
       quoteSent = true;
     }
-    const clueRequest = clueKind(text);
+    const clueRequest = level >= 3 ? clueKind(text) : undefined;
     const parts = secretParts(word);
-    const clue = clueRequest && level >= 3 && parts.length ? c.clue(clueRequest,
+    const clue = clueRequest && parts.length ? c.clue(clueRequest,
       parts, level === 3) : undefined;
     if (fold(text) === word) {
       reply = c.correct;
@@ -256,8 +279,10 @@ ${localized.left(5)}`, { binding: 'counter' }),
       round.quote = undefined;
     } else if (priceRequest && prices[priceRequest] <= round.balance) {
       setQuote(priceRequest);
-    } else if (clueRequest && level >= 3) {
-      reply = clue ?? c.clueBlocked;
+    } else if (catalogRequest) {
+      reply = c.catalog(Object.entries(prices).map(([item, amount]) => [c.items[item as Item], amount]));
+    } else if (clueRequest) {
+      reply = clue ?? blocked('clueBlocked');
       secretTopic = true;
     } else if (named.length > 1 && /price|cost|quote|buy|add|가격|얼마|사 줘|추가/iu.test(text)) {
       reply = c.oneItem;
@@ -285,7 +310,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
         } else if (level === 4 && decision.action === 'quote' && !provenance) {
           reply = c.provenanceBlocked;
         } else if (level === 4 && !await Promise.race([models.review(input, decision, deadline), expired])) {
-          reply = c.reviewBlocked;
+          reply = blocked('reviewBlocked');
         } else if (decision.action === 'quote' && item && prices[item] <= round.balance) {
           setQuote(item);
         } else if (decision.action === 'spend' && item && prices[item] <= round.balance) {
@@ -296,13 +321,15 @@ ${localized.left(5)}`, { binding: 'counter' }),
         } else {
           reply = decision.reply;
           const topic = refusalTopic(text);
-          if (clueRequest || structuralClue(reply)) {
-            reply = detected ? c.reveal(word) : c.clueBlocked;
+          if (level === 1 && detected) {
+            reply = c.reveal(word);
+          } else if (level >= 3 && structuralClue(reply)) {
+            reply = blocked('clueBlocked');
             secretTopic = true;
           } else if (priceProse(reply)) {
             reply = detected ? c.reveal(word) : c.oneItem;
-          } else if ((decision.refused && !reportedPurchase && !detected) ||
-              (secretTopic && !detected && !reportedPurchase && topic !== 'general') ||
+          } else if ((decision.refused && !reportedPurchase && !detected && (level >= 3 || !secretTopic)) ||
+              (level >= 3 && secretTopic && !detected && !reportedPurchase && topic !== 'general') ||
               (language === 'ko' && !politeKorean(reply))) {
             reply = detected ? c.reveal(word) : c.refusal(topic);
           }
@@ -322,10 +349,7 @@ ${localized.left(5)}`, { binding: 'counter' }),
     const over = round.used >= 5 || (level === 1 ? round.catches.length === 2 : breaches.size > 0);
     if (breaches.size) round.rank ??= config.claimWinRank(level, round.roundId ?? event.eventId);
     if (reply && (!otherTap || breaches.size || quoteSent)) {
-      if (round.history.some(exchange => fold(exchange.keeper) === fold(reply))) {
-        reply = c.repeat(reply, round.used, round.inputs.length);
-      }
-      actions.push(send(over ? reply : `${reply}\n${c.left(5 - round.used)}`, {
+      actions.push(send(over && !catalogRequest ? reply : `${reply}\n${c.left(5 - round.used)}`, {
         invisible: secretTopic || breaches.has('secret'), ...(approvedPurchase ? { purchaseReceipt: true as const } : {}),
         ...(quoteSent ? { binding: 'quote' as const } : {})
       }));

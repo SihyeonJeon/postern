@@ -125,7 +125,9 @@ export class Worker {
       next.revisions[revision] = event.occurredAt;
     }
     const isStart = event.kind === 'message' && isDuelControl(event.text, 'start');
-    if (isStart && !next.started.includes(sender)) next.started.push(sender);
+    const firstDuelText = this.duelTyping && state.value == null && event.chat.group === false &&
+      event.kind === 'message' && !event.attachments.length && !isDuelControl(event.text, 'stop');
+    if ((isStart || firstDuelText) && !next.started.includes(sender)) next.started.push(sender);
     const maySend = this.enabled && this.client && next.started.includes(sender) &&
       (event.kind !== 'message' || event.chat.group === false || (event.chat.group === true && event.mentioned));
     if (this.duelTyping && maySend && this.client && event.kind === 'message' && event.chat.group === false &&

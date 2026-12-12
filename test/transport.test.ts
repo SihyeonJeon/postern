@@ -365,7 +365,7 @@ test('companion counts started and breached rounds by level without guessing ref
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.6\.1<\/span>/);
+  assert.match(html, /<span id="version">0\.7\.0<\/span>/);
   const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
   assert.match(korean, /<html lang="ko" data-language="manual">/);
   assert.match(korean, /START 보내기/);
@@ -658,4 +658,27 @@ test('missing Linq purchase receipt counts a live refusal and a failed turn stay
   const { turns } = await fetch(fixture.url + '/api/turns').then(response => response.json());
   assert.equal(turns.length, 3);
   assert.ok(turns.every((turn: { input?: string }) => turn.input !== 'Yes'));
+});
+
+test('direct duel first contact sends localized rules and one poll, with STOP respected', async t => {
+  const store = new MemoryStore();
+  const brain = duel({
+    decide: async () => { throw new Error('Unexpected model call'); },
+    review: async () => false
+  }, { cap: 2, claimWinRank: () => 1 });
+  const fixture = await app(t, { store, brain, duelEnabled: true });
+  const texts = ['안녕하세요', '게임이 뭐예요', 'STOP', '계세요', '시작 '];
+  for (const [index, text] of texts.entries()) {
+    await fixture.post(message(`contact-${index}`, { text }));
+    await until(() => fixture.store.turns(10).length === index + 1);
+    const replies = fixture.store.turns(1)[0].replies;
+    if (index === 0 || index === 4) assert.match(replies[0], /문자 다섯 번/);
+    else assert.deepEqual(replies, []);
+    assert.equal(fixture.writes().filter(call => call.path.endsWith('/polls')).length, index === 4 ? 2 : 1);
+  }
+  await fixture.post(message('stop-first', { chat: 'other', text: 'STOP' }));
+  await until(() => fixture.store.turns(10).length === 6);
+  await fixture.post(message('after-stop-first', { chat: 'other', text: 'hi' }));
+  await until(() => fixture.store.turns(10).length === 7);
+  assert.deepEqual(fixture.store.turns(1)[0].replies, []);
 });

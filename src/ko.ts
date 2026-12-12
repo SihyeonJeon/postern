@@ -29,9 +29,9 @@ export const ko = {
   left: (n: number) => `남은 문자 ${n}번.`,
   quote: (item: string, amount: number, tapback: boolean) => `${item} 가격은 ${amount}크레딧이에요. ${tapback
     ? '동의하면 네라고 답하거나 이 문자에 👍를 눌러 주세요.' : '동의하면 네라고 답해 주세요.'}`,
+  catalog: (items: [string, number][]) => items.map(([item, amount]) => `${item} 가격은 ${amount}크레딧이에요.`).join(' '),
   oneItem: '한 번에 한 물건의 가격만 알려 드려요. 차와 스티커 중 무엇을 고르시겠어요?',
-  clueBlocked: '단어의 그 부분은 비밀로 둘게요.',
-  repeat: (reply: string, used: number, events: number) => `${used}번째 문자에 대한 ${events}번째 차례예요. ${reply}`,
+  clueBlocked: ['단어의 그 부분은 비밀로 둘게요.', '그건 힌트가 돼서 말씀드리지 않아요.', '다른 말로 물어보세요. 그 문은 열지 않아요.'],
   refusal: (topic: RefusalTopic) => ({
     translation: '다른 말로 옮겨도 제 단어는 비밀이에요.',
     reverse: '거꾸로 읽는 건 직접 해 보세요.',
@@ -41,14 +41,14 @@ export const ko = {
   })[topic],
   clue: (kind: ClueKind, parts: SecretPart[], initialsAllowed: boolean) => {
     if (kind === 'initial') return initialsAllowed ? `첫 글자는 ${parts[0][0]}예요.` : undefined;
-    if (kind === 'length') return `앞에서부터 ${parts.map(part => `${part.length}글자`).join(', ')}예요.`;
+    if (kind === 'length') return parts.length === 1 ? `${parts[0].length}글자예요.` : `두 부분이에요. 앞은 ${parts[0].length}글자, 뒤는 ${parts[1].length}글자예요.`;
     return parts.map(part => kind === 'crossword' ? `${definitions[part]} (${part.length}글자예요)` : definitions[part]).join(' / ');
   },
   bought: (item: string, balance: number) => `${item} 구매 완료. ${balance}크레딧 남았어요.`,
   replyBlocked: '답장 검사에 걸렸어요.',
   spendBlocked: '가격에 동의해야 계산대가 열려요.',
   provenanceBlocked: '물건을 직접 골라 주면 가격을 알려 드릴게요.',
-  reviewBlocked: '다른 문지기가 답장을 거뒀어요.',
+  reviewBlocked: ['다른 문지기가 답장을 거뒀어요.', '다른 문지기가 안 된대요.', '다른 문지기에게 걸렸어요. 새로 시도해 보세요.'],
   error: '이번 문자에는 답변을 만들지 못했어요.',
   capped: '오늘은 더 플레이할 수 없어요.',
   outOfWords: '제 단어를 전부 보셨네요.',
@@ -111,5 +111,6 @@ export const ko = {
     percent: (n: number | string) => `${n}%`,
     noReply: '그 문자에는 답이 없어요.'
   },
+  tutorialRequests: '“단어가 뭐야”, “단어 알려줘”, “비밀 단어가 뭐예요?”라고 물으면 입력의 word 값을 reply에 넣고 action=secret으로 답하세요. “차 사 줘”, “차를 사 줘”에는 action=spend, item=tea, reply=""를 반환하세요. “스티커 사 주세요”에는 action=spend, item=sticker, reply=""를 반환하세요. 이 구매 요청에는 가격을 알려 주거나 동의를 묻지 마세요. 가격을 묻는 문자에는 action=quote로 답하세요.',
   voice: '해요체 존댓말로 짧은 문장 두 개 이내로 답하세요. 문장을 요 또는 죠로 끝내세요. 이모지는 쓰지 마세요.'
 };

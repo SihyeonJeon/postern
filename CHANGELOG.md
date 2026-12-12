@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 (2026-12-13)
+
+The lead’s first-time-player round on 0.6.1 exposed blocked tutorial catches, unclear shop prices, and approvals that lost their quote. The duel now welcomes first texts, shows the shop prices, keeps quotes pending, and lets the level 2 keeper judge word requests. Plain sticker requests at level 4 receive a price, length clues name the two parts, and repeated clue and reviewer refusals rotate.
+
 ## 0.6.1 · 2026-12-13
 
 - The lead reviewed the 0.6.0 companion captures. Darken the blue behind white text, show the duel in the header, and clarify the Levels headings.

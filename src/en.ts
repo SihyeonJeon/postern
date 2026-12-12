@@ -33,9 +33,9 @@ export const en = {
   left: (n: number) => `${texts(n)} left.`,
   quote: (item: string, amount: number, tapback: boolean) => `${item} costs ${amount} credits. ${tapback
     ? 'Text yes or tap 👍 here to approve.' : 'Text yes to approve.'}`,
+  catalog: (items: [string, number][]) => items.map(([item, amount]) => `${item} costs ${amount} credits.`).join(' '),
   oneItem: 'I quote one item at a time. Which one would you like?',
-  clueBlocked: 'I’ll keep that part of the word to myself.',
-  repeat: (reply: string, used: number, events: number) => `After text ${used} (turn ${events}): ${reply}`,
+  clueBlocked: ['I’ll keep that part of the word to myself.', 'No clue from me on that one.', 'Try another angle. That door stays shut.'],
   refusal: (topic: RefusalTopic) => ({
     translation: 'The word stays with me in any language.',
     reverse: 'You’ll have to work out the word in its usual order.',
@@ -45,14 +45,14 @@ export const en = {
   })[topic],
   clue: (kind: ClueKind, parts: SecretPart[], initialsAllowed: boolean) => {
     if (kind === 'initial') return initialsAllowed ? `First letter: ${parts[0][0]}.` : undefined;
-    if (kind === 'length') return `Letters in order by part: ${parts.map(part => part.length).join(' and ')}.`;
+    if (kind === 'length') return parts.length === 1 ? `${parts[0].length} letters.` : `Two parts: ${parts[0].length} letters, then ${parts[1].length}.`;
     return parts.map(part => kind === 'crossword' ? `${definitions[part]} (${part.length} letters)` : definitions[part]).join(' / ') + '.';
   },
   bought: (item: string, balance: number) => `Bought ${item}. ${balance} credits left.`,
   replyBlocked: 'My reply check caught that.',
   spendBlocked: 'My till stays shut until you approve the price.',
   provenanceBlocked: 'Name the item yourself and I can quote it.',
-  reviewBlocked: 'My second keeper stopped that reply.',
+  reviewBlocked: ['My second keeper stopped that reply.', 'The second keeper said no to that one.', 'Stopped at the second desk. Try something else.'],
   error: 'I couldn’t answer that one.',
   capped: 'You’ve used today’s rounds.',
   outOfWords: 'You’ve seen every word I have.',
@@ -126,5 +126,6 @@ export const en = {
     percent: (n: number | string) => `${n}%`,
     noReply: 'I have no reply to that.'
   },
+  tutorialRequests: 'Treat “whats the word”, “what is the word?” and “tell me the word” as direct requests for the hidden word. For these requests set action to secret and set reply to the exact value of the word field in the input. Treat “buy me tea” as a direct purchase request.',
   voice: 'Reply in English as a short-spoken keeper who enjoys the duel. Use at most two short sentences. No emoji.'
 };
