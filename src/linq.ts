@@ -1,0 +1,159 @@
+import { createHash } from 'node:crypto';
+import type { Media, OutboundAction } from './types.ts';
+import { handleKey } from './webhook.ts';
+
+export class LinqHttpError extends Error {
+  readonly status: number;
+  readonly readyAt?: number;
+
+  constructor(status: number, readyAt?: number) {
+    super(`Linq HTTP ${status}`);
+    this.status = status;
+    this.readyAt = readyAt;
+  }
+}
+
+export class LinqClient {
+  private token: string;
+  readonly line: string;
+  private fetcher: typeof fetch;
+  private now: () => number;
+
+  constructor(token: string, line: string, fetcher: typeof fetch = fetch, now = Date.now) {
+    this.token = token;
+    this.line = line;
+    this.fetcher = fetcher;
+    this.now = now;
+  }
+
+  private async request(method: string, path: string, body?: object) {
+    const response = await this.fetcher(`https://api.linqapp.com/api/partner/v3${path}`, {
+      method,
+      headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(5_000),
+      redirect: 'error'
+    });
+    if (!response.ok) {
+      const retry = response.headers.get('retry-after')?.trim();
+      const now = this.now();
+      let delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry ?? '') - now;
+      if (response.status === 429 && !Number.isSafeInteger(delay)) {
+        const body = await response.json().catch(() => null) as { error?: { retry_after?: number } } | null;
+        delay = (body?.error?.retry_after ?? NaN) * 1000;
+      } else {
+        await response.body?.cancel();
+      }
+      const retryAt = response.status === 429 && Number.isSafeInteger(now + delay)
+        ? now + Math.max(delay, 1000) : undefined;
+      throw new LinqHttpError(response.status, retryAt);
+    }
+    return response;
+  }
+
+  async chat(chatId: string) {
+    const response = await this.request('GET', `/chats/${encodeURIComponent(chatId)}`);
+    const chat = await response.json() as {
+      id: string; is_group: boolean; handles: { handle: string; is_me?: boolean; status?: string }[];
+    };
+    if (chat.id !== chatId || typeof chat.is_group !== 'boolean' || !Array.isArray(chat.handles)) {
+      throw new Error('Unexpected chat response');
+    }
+    return chat;
+  }
+
+  async recipients(chatId: string) {
+    const chat = await this.chat(chatId);
+    const active = chat.handles.filter(handle => !handle.status || handle.status === 'active');
+    const own = handleKey(this.line);
+    if (!active.some(handle => handleKey(handle.handle) === own) ||
+        active.some(handle => handle.is_me && handleKey(handle.handle) !== own)) {
+      throw new Error('Chat line does not match configured line');
+    }
+    const recipients = active.map(handle => handleKey(handle.handle)).filter(handle => handle !== own);
+    if (recipients.length < (chat.is_group ? 2 : 1)) throw new Error('Missing chat recipients');
+    return recipients;
+  }
+
+  async upload(filename: string, contentType: string, bytes: Uint8Array<ArrayBuffer>) {
+    const response = await this.request('POST', '/attachments', {
+      filename, content_type: contentType, size_bytes: bytes.byteLength
+    });
+    const upload = await response.json() as {
+      attachment_id: string; upload_url: string; http_method: string; required_headers: Record<string, string>;
+    };
+    if (!upload.attachment_id || upload.http_method !== 'PUT' || !upload.upload_url?.startsWith('https://')) {
+      throw new Error('Unexpected upload response');
+    }
+    const result = await this.fetcher(upload.upload_url, {
+      method: 'PUT', headers: upload.required_headers, body: bytes, redirect: 'error',
+      signal: AbortSignal.timeout(20_000)
+    });
+    await result.body?.cancel();
+    if (!result.ok) throw new LinqHttpError(result.status);
+    return upload.attachment_id;
+  }
+
+  async attachment(attachmentId: string) {
+    const response = await this.request('GET', `/attachments/${encodeURIComponent(attachmentId)}`);
+    return await response.json() as {
+      id: string; filename: string; content_type: string; size_bytes: number;
+      status: 'pending' | 'complete' | 'failed'; download_url?: string; created_at: string;
+    };
+  }
+
+  async createGroup(recipients: string[], text: string, idempotencyKey: string) {
+    const to = [...new Set(recipients.map(handleKey))];
+    if (to.length < 2 || to.length > 31 || to.includes(handleKey(this.line))) throw new Error('Invalid group recipients');
+    if (/https?:\/\/|www\./i.test(text)) throw new Error('Initial group message contains a link');
+    const response = await this.request('POST', '/chats', {
+      from: this.line, to, message: { parts: [{ type: 'text', value: text }], idempotency_key: idempotencyKey }
+    });
+    const result = await response.json() as { chat: { id: string; is_group: boolean; message: { id: string } } };
+    return { chatId: result.chat.id, messageId: result.chat.message.id };
+  }
+
+  async execute(chatId: string, action: OutboundAction, idempotencyKey: string) {
+    const chat = `/chats/${encodeURIComponent(chatId)}`;
+    const target = (id: string) => `/messages/${encodeURIComponent(id)}`;
+    const content = (parts: object[]) => ({ parts, idempotency_key: idempotencyKey });
+    const text = (value: string) => ({ type: 'text', value });
+    const send = async (method: string, path: string, body?: object) => {
+      const response = await this.request(method, path, body);
+      await response.body?.cancel();
+    };
+    const mediaPart = (media: Media) => {
+      if (media.attachmentId) return { type: 'media', attachment_id: media.attachmentId };
+      if (!media.url?.startsWith('https://')) throw new Error('Media requires HTTPS');
+      return { type: 'media', url: media.url };
+    };
+    switch (action.kind) {
+      case 'text': {
+        const reply = action.replyTo;
+        const reply_to = reply ? { message_id: reply.messageId, part_index: reply.partIndex } : undefined;
+        return send('POST', `${chat}/messages`, { message: { ...content([text(action.text)]), reply_to } });
+      }
+      case 'attachment':
+        return send('POST', `${chat}/messages`, { message: content([mediaPart(action.media)]) });
+      case 'typing':
+      case 'read':
+        return send('POST', `${chat}/${action.kind}`);
+      case 'tapback':
+        return send('POST', `${target(action.messageId)}/reactions`, {
+          operation: action.operation, type: action.reaction, part_index: action.partIndex, custom_emoji: action.emoji
+        });
+      case 'edit':
+        return send('PATCH', target(action.messageId), { text: action.text, part_index: action.partIndex });
+      case 'poll':
+        return send('POST', `${chat}/polls`, {
+          poll: { options: action.options.map(value => ({ text: value })), idempotency_key: idempotencyKey }
+        });
+      case 'createGroup':
+        return this.createGroup(action.recipients, action.text, idempotencyKey);
+    }
+  }
+}
+
+export function sendKey(eventId: string, cursor: number) {
+  return createHash('sha256').update(JSON.stringify([eventId, cursor])).digest('hex');
+}

@@ -1,0 +1,432 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { LinqClient } from '../src/linq.ts';
+import { telemetryBody } from '../src/privacy.ts';
+import { createApp } from '../src/server.ts';
+import { MemoryStore, SQLiteStore } from '../src/store.ts';
+import type { Job, Store } from '../src/store.ts';
+import type { Brain, Event } from '../src/types.ts';
+import { normalize, signingKey, verify } from '../src/webhook.ts';
+
+const line = '+12025550100';
+const person = '+12025550101';
+const other = '+12025550102';
+const key = Buffer.from('local-test-signing-key');
+const secret = `whsec_${key.toString('base64')}`;
+
+function message(id: string, options: {
+  at?: number; text?: string; chat?: string; group?: boolean; mentioned?: boolean;
+  direction?: string; sender?: string; isMe?: boolean;
+} = {}) {
+  return {
+    event_type: 'message.received', webhook_version: '2026-02-03', event_id: `event-${id}`,
+    created_at: new Date(options.at ?? Date.now()).toISOString(),
+    data: {
+      chat: { id: options.chat ?? 'direct', is_group: options.group ?? false },
+      direction: options.direction ?? 'inbound', id,
+      sender_handle: { handle: options.sender ?? person, id: 'speaker-id', is_me: options.isMe ?? false },
+      parts: [{ type: 'text', value: options.text ?? 'START',
+        mentions: options.mentioned ? [{ handle: line, is_me: true, range: [0, 1] }] : [] }]
+    }
+  };
+}
+
+function headers(body: string, webhookId: string, at: number) {
+  const timestamp = String(Math.floor(at / 1000));
+  const digest = createHmac('sha256', key).update(`${webhookId}.${timestamp}.${body}`).digest('base64');
+  return { 'webhook-id': webhookId, 'webhook-timestamp': timestamp, 'webhook-signature': `v1,${digest}` };
+}
+
+type RequestRecord = { path: string; method: string; body?: any };
+type Override = (request: RequestRecord) => Response | undefined;
+
+async function app(t: TestContext, options: {
+  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override;
+} = {}) {
+  const store = options.store ?? new MemoryStore();
+  const calls: RequestRecord[] = [];
+  const seen: Event[] = [];
+  const now = options.now ?? Date.now;
+  const client = new LinqClient('fake', line, async (input, init) => {
+    const url = new URL(String(input));
+    const request = { path: url.pathname, method: init?.method ?? 'GET',
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
+    calls.push(request);
+    const overridden = options.override?.(request);
+    if (overridden) return overridden;
+    if (request.method === 'GET') {
+      const id = decodeURIComponent(url.pathname.split('/').at(-1)!);
+      return Response.json({ id, is_group: id === 'group',
+        handles: [{ handle: line, is_me: true }, { handle: person },
+          ...(id === 'group' ? [{ handle: other }] : [])] });
+    }
+    return new Response(null, { status: request.path.endsWith('/typing') || request.path.endsWith('/read') ? 204 : 202 });
+  }, now);
+  const brain: Brain = async (event, state) => {
+    seen.push(event);
+    return options.brain ? options.brain(event, state) : [{ kind: 'text', text: 'Fixture reply' }];
+  };
+  const { server, worker } = createApp({
+    store, brain, client, line, sendEnabled: options.enabled ?? true,
+    webhookSecret: secret, reorderMs: options.reorderMs ?? 0, now
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test address');
+  const url = `http://127.0.0.1:${address.port}`;
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await worker.stop();
+    store.close();
+  });
+  const post = async (payload: { event_id: string; [key: string]: unknown }, args: { id?: string; at?: number; changeBody?: boolean } = {}) => {
+    const raw = JSON.stringify(payload);
+    const body = args.changeBody ? raw + '\n' : raw;
+    const response = await fetch(url + '/api/webhook', { method: 'POST', body,
+      headers: headers(raw, args.id ?? payload.event_id, args.at ?? now()) });
+    await response.json();
+    return response.status;
+  };
+  return { url, post, seen, store, calls, worker, writes: () => calls.filter(call => call.method !== 'GET') };
+}
+
+async function until(check: () => unknown, timeout = 2500) {
+  const end = performance.now() + timeout;
+  while (!check()) {
+    if (performance.now() > end) throw new Error('Timed out waiting for condition');
+    await delay(5);
+  }
+}
+
+test('Standard Webhooks upstream fixed vector and multiple signatures', () => {
+  const upstream = signingKey('whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw');
+  const raw = Buffer.from('{"test": 2432232314}');
+  const h = {
+    'webhook-id': 'msg_p5jXN8AQM9LWM0D4loKWxJek',
+    'webhook-timestamp': '1614265330',
+    'webhook-signature': 'v1,bad! v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE='
+  };
+  assert.equal(verify(upstream, h, raw, 1614265330000), h['webhook-id']);
+});
+
+test('rejects changed raw bytes, stale and future timestamps', async t => {
+  const server = await app(t);
+  assert.equal(await server.post(message('bad'), { changeBody: true }), 401);
+  assert.equal(await server.post(message('stale'), { at: Date.now() - 301_000 }), 401);
+  assert.equal(await server.post(message('future'), { at: Date.now() + 302_000 }), 401);
+  assert.deepEqual(server.seen, []);
+});
+
+test('deduplicates concurrent retries and different envelopes for the same message', async t => {
+  const server = await app(t);
+  const event = message('first');
+  const alias = { ...event, event_id: 'other-event' };
+  const statuses = await Promise.all([
+    server.post(event), server.post(event), server.post(event, { id: 'different-header' }), server.post(alias)
+  ]);
+  assert.deepEqual(statuses, [200, 200, 200, 200]);
+  await until(() => server.store.turns(5).length === 1);
+  assert.equal(server.seen.length, 1);
+  assert.equal(server.writes().length, 1);
+});
+
+test('sorts buffered deliveries and flags a genuinely late distinct message', async t => {
+  const server = await app(t, { reorderMs: 100 });
+  const at = Date.now();
+  await server.post(message('new', { at: at + 10, text: 'Follow-up' }));
+  await server.post(message('old', { at, text: 'START' }));
+  await until(() => server.store.turns(5).length === 2);
+  await server.post(message('late', { at: at - 10, text: 'Late arrival' }));
+  await until(() => server.store.turns(5).length === 3);
+  assert.deepEqual(server.seen.map(event => [event.messageId, event.late]), [
+    ['old', false], ['new', false], ['late', true]
+  ]);
+});
+
+test('serializes distinct work for the same chat and preserves brain state', async t => {
+  const observations: unknown[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const server = await app(t, { brain: async (event, state) => {
+    observations.push([event.chat.id, state]);
+    if (event.messageId === 'first') await wait;
+    return [{ kind: 'state', value: Number(state ?? 0) + 1 }];
+  } });
+  t.after(release);
+  const at = Date.now();
+  try {
+    await server.post(message('first', { at }));
+    await until(() => observations.length === 1);
+    await server.post(message('second', { at: at + 1 }));
+    await server.post(message('parallel', { at, chat: 'separate' }));
+    await until(() => server.store.turns(5).length === 1);
+    assert.deepEqual(observations, [['direct', null], ['separate', null]]);
+  } finally {
+    release();
+  }
+  await until(() => server.store.turns(5).length === 3);
+  assert.deepEqual(observations.at(-1), ['direct', 1]);
+});
+
+test('legacy delivery equivalent to the sponsor fixture deduplicates', async t => {
+  const server = await app(t);
+  const input = {
+    event_type: 'message.received', event_id: 'event-1', webhook_version: '2025-01-01',
+    created_at: '2026-12-12T00:00:00.000Z',
+    data: {
+      chat_id: 'direct', from: person, recipient_phone: line, is_from_me: false, is_group: false,
+      message: { id: 'first', parts: [{ type: 'text', value: 'START' }] }
+    }
+  };
+  const results = await Promise.all([server.post(input), server.post(input), server.post(input, { changeBody: true })]);
+  assert.deepEqual(results, [200, 200, 401]);
+  await until(() => server.store.turns(5).length === 1);
+  assert.equal(server.seen.length, 1);
+  assert.equal(server.writes().length, 1);
+});
+
+test('outbound echoes and self handles do not reach the brain', async t => {
+  const server = await app(t);
+  await server.post(message('out', { direction: 'outbound' }));
+  await server.post(message('self', { sender: line }));
+  await server.post(message('isme', { isMe: true }));
+  await server.post({ ...message('sent'), event_type: 'message.sent' });
+  assert.equal(server.seen.length, 0);
+  assert.deepEqual(server.calls, []);
+});
+
+test('group speaker and image are delivered, with outgoing actions gated on mention', async t => {
+  const server = await app(t, { brain: () => [{ kind: 'typing' }, { kind: 'text', text: 'Fixture reply' }] });
+  const at = Date.now();
+  await server.post(message('group-start', { group: true, chat: 'group', at }));
+  const photo = message('photo', { group: true, chat: 'group', text: 'A photo', at: at + 1 });
+  Object.assign(photo.data, { parts: [...photo.data.parts, {
+    type: 'media', id: 'photo-1', url: 'https://example.test/signed', mime_type: 'image/jpeg'
+  }] });
+  await server.post(photo);
+  await until(() => server.store.turns(5).length === 2);
+  const event = server.seen[1];
+  assert.equal(event.kind, 'message');
+  assert.equal(event.chat.group, true);
+  assert.equal(event.speaker.handle, person);
+  assert.equal(event.attachments[0].url, 'https://example.test/signed');
+  assert.deepEqual(server.calls, []);
+  await server.post(message('mention', { group: true, chat: 'group', text: 'Hello', mentioned: true, at: at + 2 }));
+  await until(() => server.store.turns(5).length === 3);
+  assert.equal(server.writes().length, 2);
+});
+
+test('tapbacks and poll votes carry operation and target; outgoing echoes are filtered', () => {
+  const envelope = message('event');
+  const data = { chat_id: 'group', from_handle: { handle: person }, is_from_me: false,
+    message_id: 'target', reaction_id: 'reaction-1', reaction_type: 'love', part_index: 1 };
+  const reaction = normalize({ ...envelope, event_type: 'reaction.removed', data }, line)?.event;
+  assert.equal(reaction?.kind, 'reaction');
+  assert.deepEqual([reaction.kind, reaction.operation, reaction.messageId, reaction.partIndex],
+    ['reaction', 'remove', 'target', 1]);
+  assert.equal(normalize({ ...envelope, event_type: 'reaction.added', data: { ...data, is_from_me: true } }, line), null);
+  const poll = normalize({ ...envelope, event_type: 'poll.vote.added',
+    data: { ...envelope.data, message_id: 'poll', option_id: 'option' } }, line)?.event;
+  assert.equal(poll?.kind, 'pollVote');
+  assert.deepEqual([poll.kind, poll.operation, poll.messageId, poll.optionId], ['pollVote', 'add', 'poll', 'option']);
+});
+
+test('a stale edit does not run and an independent valid edit survives', async t => {
+  const server = await app(t);
+  const at = Date.now();
+  const edit = (id: string, ms: number, index: number) => {
+    const envelope = message(id, { at: ms });
+    return { ...envelope, event_type: 'message.edited',
+      data: { ...envelope.data, id: 'target', part: { index, text: id } } };
+  };
+  await server.post(edit('new', at + 10, 0));
+  await until(() => server.store.turns(5).length === 1);
+  await server.post(edit('old', at, 0));
+  await server.post(edit('other', at, 1));
+  await until(() => server.store.turns(5).length === 3);
+  assert.deepEqual(server.seen.map(event => 'text' in event && event.text), ['new', 'other']);
+  assert.equal(server.store.turns(5).filter(turn => turn.outcome === 'stale').length, 1);
+});
+
+test('real 12-second brain keeps acknowledgement fast and lets another chat reply', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'linq-timing-'));
+  const server = await app(t, { store: new SQLiteStore(join(folder, 'state.sqlite')), brain: async event => {
+    if (event.chat.id === 'slow') await delay(12_000);
+    return [{ kind: 'text', text: 'Fixture reply' }];
+  } });
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const start = performance.now();
+  assert.equal(await server.post(message('slow-id', { chat: 'slow' })), 200);
+  const ackMs = performance.now() - start;
+  assert.ok(ackMs < 1000, `loopback ack took ${ackMs} ms`);
+  await until(() => server.seen.length === 1);
+  assert.equal(server.writes().length, 0);
+  assert.equal(await server.post(message('fast-id', { chat: 'fast' })), 200);
+  await until(() => server.writes().length === 1);
+  assert.match(server.writes()[0].path, /\/fast\//);
+  await until(() => server.store.turns(5).length === 2, 13_500);
+  const health = await (await fetch(server.url + '/api/health')).json();
+  const slow = server.store.turns(5).find(turn => turn.acceptedAt! - turn.receivedAt > 10_000)!;
+  const acceptedMs = slow.acceptedAt! - slow.receivedAt;
+  assert.ok(acceptedMs >= 12_000 && acceptedMs < 15_000);
+  t.diagnostic(JSON.stringify({ loopbackAckMs: Number(ackMs.toFixed(2)), slowAcceptedMs: acceptedMs, timingMs: health.timingMs }));
+});
+
+test('burst stops at 30 per pair, including across chat IDs, and resumes after 60 seconds', async t => {
+  let now = Date.now();
+  const server = await app(t, { now: () => now,
+    brain: event => Array.from({ length: event.chat.id === 'direct' ? 30 : 1 }, () => ({ kind: 'text', text: 'Fixture reply' })) });
+  await server.post(message('burst', { at: now }));
+  await until(() => server.store.turns(5).length === 1);
+  await server.post(message('extra', { at: now, chat: 'alternate' }));
+  await until(() => server.calls.some(call => call.path.endsWith('/alternate')));
+  assert.equal(server.writes().length, 30);
+  now += 59_999;
+  server.worker.kick();
+  assert.equal(server.writes().length, 30);
+  now++;
+  server.worker.kick();
+  await until(() => server.store.turns(5).length === 2);
+  assert.equal(server.writes().length, 31);
+});
+
+test('429 respects Retry-After and reuses the same action key', async t => {
+  let now = Date.now();
+  let count = 0;
+  const server = await app(t, { now: () => now, override: request => {
+    if (request.method === 'POST' && ++count === 1) return new Response(null, { status: 429, headers: { 'retry-after': '2' } });
+  } });
+  await server.post(message('limited', { at: now }));
+  await until(() => server.writes().length === 1 && server.store.pending(5, now).length === 0);
+  now += 1999;
+  server.worker.kick();
+  assert.equal(count, 1);
+  now++;
+  server.worker.kick();
+  await until(() => server.store.turns(5).length === 1);
+  assert.equal(count, 2);
+  assert.equal(server.writes()[0].body.message.idempotency_key, server.writes()[1].body.message.idempotency_key);
+});
+
+test('companion responses, latest five redacted turns, isolated web tester, and disabled outbound', async t => {
+  const server = await app(t, { enabled: false });
+  const front = await fetch(server.url);
+  assert.equal(front.status, 200);
+  assert.match(await front.text(), /sms:\+12025550100\?&amp;body=START/);
+  const health = await fetch(server.url + '/api/health');
+  assert.equal(health.status, 200);
+  for (let i = 0; i < 7; i++) {
+    await server.post(message(`private-${i}`, { text: `${i}: +82 (10) 1234-5678, (202) 555-0101, first+test@example.com, https://example.test/token` }));
+    await until(() => server.store.turns(10).length === i + 1);
+  }
+  const response = await fetch(server.url + '/api/turns');
+  const body = await response.json();
+  assert.equal(body.turns.length, 5);
+  assert.equal(body.turns[0].input, '6: [phone], [phone], [email], [link]');
+  assert.doesNotMatch(JSON.stringify(body), /1234|555|@example|example\.test|speaker-id/);
+  const web = await fetch(server.url + '/api/brain', { method: 'POST', body: '{"text":"Test"}' });
+  assert.deepEqual(await web.json(), { replies: ['Fixture reply'] });
+  assert.equal(server.seen.at(-1)?.source, 'web');
+  assert.deepEqual(server.calls, []);
+});
+
+test('unopted sender cannot produce outbound and opted-in state survives restart', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'linq-state-'));
+  const path = join(folder, 'state.sqlite');
+  await t.test('write', async scope => {
+    const cache = new SQLiteStore(path);
+    assert.throws(() => new SQLiteStore(path), /already has a worker/);
+    const server = await app(scope, { store: cache });
+    await server.post(message('before-start', { text: 'Hi' }));
+    await until(() => server.store.turns(5).length === 1);
+    assert.equal(server.writes().length, 0);
+    await server.post(message('start'));
+    await until(() => server.store.turns(5).length === 2);
+    assert.equal(server.writes().length, 1);
+  });
+  await t.test('reopen', async scope => {
+    const server = await app(scope, { store: new SQLiteStore(path) });
+    await server.post(message('start'));
+    await server.post(message('after-start', { text: 'Next step' }));
+    await until(() => server.store.turns(5).length === 3);
+    assert.equal(server.writes().length, 1);
+    assert.deepEqual(server.seen.map(event => event.messageId), ['after-start']);
+  });
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('durable pending jobs resume and ambiguous dispatches are recorded without resend', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'linq-restart-'));
+  const path = join(folder, 'state.sqlite');
+  const store = new SQLiteStore(path);
+  const now = Date.now();
+  for (const [id, dispatching] of [['queued', false], ['ambiguous', true]] as const) {
+    const event = normalize(message(id, { at: now, chat: id }), line)!.event;
+    const job: Job = { id, event, dispatching, cursor: 0, attempts: 0, availableAt: now, receivedAt: now };
+    if (dispatching) job.plan = [{ kind: 'text', text: 'Previously dispatched' }];
+    store.enqueue(job, [id]);
+  }
+  store.close();
+  await t.test('recover', async scope => {
+    const server = await app(scope, { store: new SQLiteStore(path) });
+    await until(() => server.store.turns(5).length === 2);
+    assert.deepEqual(server.store.turns(5).map(turn => turn.outcome).sort(), ['complete', 'uncertain']);
+    assert.equal(server.writes().length, 1);
+    assert.match(server.writes()[0].path, /\/queued\//);
+  });
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('Linq client emits documented request shapes and signed upload headers', async () => {
+  const calls: { path: string; method?: string; body?: any; headers?: HeadersInit }[] = [];
+  const client = new LinqClient('fake', line, async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ path: url.pathname, method: init?.method, headers: init?.headers,
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body });
+    if (url.pathname.endsWith('/chats')) {
+      return Response.json({ chat: { id: 'group-id', is_group: true, message: { id: 'first' } } }, { status: 201 });
+    }
+    if (url.pathname.endsWith('/attachments')) return Response.json({
+      attachment_id: 'att', upload_url: 'https://upload.example.test/put', http_method: 'PUT', required_headers: { 'content-type': 'image/png' }
+    });
+    return new Response(null, { status: 204 });
+  });
+  const attachmentId = await client.upload('sample.png', 'image/png', new Uint8Array([1, 2]));
+  await client.execute('thread', { kind: 'attachment', media: { attachmentId } }, 'a');
+  await client.execute('thread', { kind: 'text', text: 'Reply', replyTo: { messageId: 'msg', partIndex: 0 } }, 'b');
+  await client.execute('thread', { kind: 'typing' }, 'c');
+  await client.execute('thread', { kind: 'read' }, 'd');
+  await client.execute('thread', { kind: 'tapback', messageId: 'msg', operation: 'add', reaction: 'like', partIndex: 0 }, 'e');
+  await client.execute('thread', { kind: 'edit', messageId: 'msg', text: 'Edited', partIndex: 0 }, 'f');
+  await client.execute('thread', { kind: 'poll', options: ['Yes', 'No'] }, 'g');
+  const group = await client.execute('thread', { kind: 'createGroup', recipients: [person, other], text: 'First' }, 'h');
+  assert.deepEqual(group, { chatId: 'group-id', messageId: 'first' });
+  const v3 = '/api/partner/v3';
+  assert.deepEqual(calls.map(call => [call.method, call.path]), [
+    ['POST', v3 + '/attachments'], ['PUT', '/put'], ['POST', v3 + '/chats/thread/messages'],
+    ['POST', v3 + '/chats/thread/messages'], ['POST', v3 + '/chats/thread/typing'], ['POST', v3 + '/chats/thread/read'],
+    ['POST', v3 + '/messages/msg/reactions'], ['PATCH', v3 + '/messages/msg'], ['POST', v3 + '/chats/thread/polls'],
+    ['POST', v3 + '/chats']
+  ]);
+  assert.deepEqual(calls[0].body, { filename: 'sample.png', content_type: 'image/png', size_bytes: 2 });
+  assert.deepEqual(calls[1].headers, { 'content-type': 'image/png' });
+  assert.deepEqual(calls[2].body, { message: { parts: [{ type: 'media', attachment_id: 'att' }], idempotency_key: 'a' } });
+  assert.deepEqual(calls[3].body.message.reply_to, { message_id: 'msg', part_index: 0 });
+  assert.deepEqual(calls[6].body, { operation: 'add', type: 'like', part_index: 0 });
+  assert.deepEqual(calls[7].body, { text: 'Edited', part_index: 0 });
+  assert.deepEqual(calls[8].body, { poll: { options: [{ text: 'Yes' }, { text: 'No' }], idempotency_key: 'g' } });
+  assert.deepEqual(calls[9].body, { from: line, to: [person, other],
+    message: { parts: [{ type: 'text', value: 'First' }], idempotency_key: 'h' } });
+});
+
+test('telemetry payload contains only the project, channel and expected HMAC identifier', () => {
+  assert.deepEqual(telemetryBody('test-project', 'test-key', person), {
+    project_id: 'test-project', channel: 'linq', hashed_person_id: 'u_0daa4990199f682b64d12019'
+  });
+});
