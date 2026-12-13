@@ -64,7 +64,7 @@ test('daily boundary and complete Ogden data', () => {
   assert.deepEqual(Object.keys(categories), picturableWords);
   assert.deepEqual(Object.keys(glosses), picturableWords);
   assert.ok(new Set(Object.values(categories)).size <= 12);
-  assert.equal(copy.en.daily.category(categories.tail), 'Today’s word is a body part.');
+  assert.equal(copy.en.daily.category(categories.tail), 'Today’s word is a part of a person’s or animal’s body.');
 });
 
 test('answerer renders the answer, guesses fold, and practice stays separate', async t => {

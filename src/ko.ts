@@ -21,7 +21,7 @@ const definitions: Record<SecretPart, string> = {
   yarrow: '깃털을 닮은 잎에 작은 꽃이 평평하게 모여 피어요.'
 };
 
-const categories: Record<Category, string> = { animals: '사람과 동물', body: '몸의 일부', buildings: '장소와 건물', food: '음식', house: '집 안 물건', materials: '재료와 물건', nature: '자연', paper: '종이와 글쓰기', personal: '입거나 들고 다니는 물건', shapes: '모양', tools: '도구', transport: '탈것과 부품' };
+const categories: Record<Category, string> = { animals: '사람과 동물', body: '사람이나 동물의 몸 일부', buildings: '장소와 건물', food: '음식', house: '집 안 물건', materials: '재료와 물건', nature: '자연', paper: '종이와 글쓰기', personal: '입거나 들고 다니는 물건', shapes: '모양', tools: '도구', transport: '탈것과 부품' };
 
 export const ko = {
   daily: {

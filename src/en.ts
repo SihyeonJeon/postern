@@ -25,7 +25,7 @@ const definitions: Record<SecretPart, string> = {
   yarrow: 'A plant with feathery leaves and flat clusters of flowers'
 };
 
-const categories: Record<Category, string> = { animals: 'a person, a group of people, or an animal', body: 'a body part', buildings: 'a place or part of a building', food: 'a food', house: 'a thing in a house', materials: 'a material or a simple object', nature: 'a thing in nature', paper: 'a thing for paper, writing or mail', personal: 'a thing you wear or carry', shapes: 'a shape or form', tools: 'a tool', transport: 'a vehicle or part of one' };
+const categories: Record<Category, string> = { animals: 'a person, a group of people, or an animal', body: 'a part of a person’s or animal’s body', buildings: 'a place or part of a building', food: 'a food', house: 'a thing in a house', materials: 'a material or a simple object', nature: 'a thing in nature', paper: 'a thing for paper, writing or mail', personal: 'a thing you wear or carry', shapes: 'a shape or form', tools: 'a tool', transport: 'a vehicle or part of one' };
 
 export const en = {
   daily: {

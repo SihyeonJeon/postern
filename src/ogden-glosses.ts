@@ -199,5 +199,5 @@ export const glosses: Readonly<Record<string, string>> = {
   window: '창문',
   wing: '날개',
   wire: '철사',
-  worm: '벌레',
+  worm: '지렁이',
 };
