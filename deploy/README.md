@@ -26,3 +26,6 @@ the SQLite database before starting the service.
 The unit sets PATH. Leave the optional `BRAIN_MODULE` unset to use the daily keeper.
 
 The optional `DUEL_NAME` overrides the page title. Its default is Five Texts.
+
+Five Texts replies in English by text and on the web. Text START to play the daily
+round. The web page offers practice rounds.

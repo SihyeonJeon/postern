@@ -1,15 +1,6 @@
-const root = document.documentElement;
 const select = selector => document.querySelector(selector);
 const labels = JSON.parse(select('#page-copy').textContent);
-const language = navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en';
-
-if (root.dataset.language === 'auto' && language !== root.lang) {
-  const url = new URL(location.href);
-  url.searchParams.set('lang', language);
-  location.replace(url);
-} else {
-  startPage();
-}
+startPage();
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -42,7 +33,7 @@ function ledgerRow(entry) {
   const row = node('li');
   const when = node('div', 'when');
   const kind = node('span', 'kind', entry.kind === 'secret' ? labels.word : labels.spend);
-  const level = root.lang === 'ko' ? `${entry.level}${labels.level}` : `${labels.lowerLevel} ${entry.level}`;
+  const level = `${labels.lowerLevel} ${entry.level}`;
   const texts = labels.texts[entry.textsUsed] ?? labels.dash;
   when.append(entry.date, labels.separator, level, labels.separator, kind, labels.separator, texts);
 
@@ -111,11 +102,10 @@ function startTester() {
     thread.append(node('div', 'msg me', text), pending);
 
     try {
-      const requestText = root.lang === 'ko' && /^start$/i.test(text.trim()) ? labels.koreanStart : text;
       const result = await read('/api/brain', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: requestText, session })
+        body: JSON.stringify({ text, session })
       });
       session = result.session;
       const replies = result.replies.length ? result.replies : [labels.noReply];

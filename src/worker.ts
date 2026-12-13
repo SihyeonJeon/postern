@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { dailyNumber, dailyWord } from './daily.ts';
-import { glosses } from './ogden-glosses.ts';
 import { bindDuelReceipt, isDuelControl, roundWord } from './duel.ts';
 import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
 import { publicExcerpt, redact } from './privacy.ts';
@@ -111,7 +110,7 @@ export class Worker {
       ];
       if (this.dailyKey) {
         const word = dailyWord(this.dailyKey, dailyNumber(event.occurredAt));
-        words.push(word, glosses[word]);
+        words.push(word);
       }
       publicMessages = {
         input: event.kind === 'message' ? publicExcerpt(event.text, ...words) : undefined,

@@ -1,5 +1,4 @@
 import { publicExcerpt } from './privacy.ts';
-import { glosses } from './ogden-glosses.ts';
 import { dailyNumber, dailyWord, summarizeDaily } from './daily.ts';
 import { copy } from './copy.ts';
 import { page, pageAsset } from './page.ts';
@@ -89,9 +88,9 @@ export function createApp(settings: Settings) {
       if (response.headersSent) {
         response.destroy();
       } else if (error instanceof BadRequest) {
-        json(response, error.status, { error: copy.en.web.invalid });
+        json(response, error.status, { error: copy.web.invalid });
       } else {
-        json(response, 503, { error: copy.en.web.unavailable });
+        json(response, 503, { error: copy.web.unavailable });
       }
     });
   });
@@ -100,10 +99,7 @@ export function createApp(settings: Settings) {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname;
     if (request.method === 'GET' && path === '/') {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Language' });
-      const requested = url.searchParams.get('lang');
-      const language = requested === 'ko' || requested === 'en' ? requested
-        : /^ko(?:[-,;]|$)/i.test(request.headers['accept-language'] ?? '') ? 'ko' : 'en';
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       const day = dailyNumber(receivedAt);
       const word = settings.dailyKey && day >= 1 ? dailyWord(settings.dailyKey, day) : undefined;
       const yesterday = settings.dailyKey && day > 1 ? summarizeDaily(store.dailyRecords(day - 1)) : undefined;
@@ -113,10 +109,10 @@ export function createApp(settings: Settings) {
           ...yesterday,
           word: dailyWord(settings.dailyKey!, day - 1) === word
             ? '[word]' : dailyWord(settings.dailyKey!, day - 1),
-          winningTexts: yesterday.winningTexts.map(text => publicExcerpt(text, word, glosses[word]))
+          winningTexts: yesterday.winningTexts.map(text => publicExcerpt(text, word))
         } : undefined
       } : undefined;
-      response.end(page(line, store.counts(), version, language, requested, store.breaches(1)[0], daily));
+      response.end(page(line, store.counts(), version, store.breaches(1)[0], daily));
       return;
     }
     if (request.method === 'GET' && await pageAsset(path, response)) return;
@@ -137,8 +133,8 @@ export function createApp(settings: Settings) {
       return json(response, 200, { breaches: store.breaches(url.searchParams.get('all') === '1' ? -1 : 100) });
     }
     if (request.method === 'POST' && path === '/api/brain') {
-      if (!brain) return json(response, 503, { error: copy.en.web.disabled });
-      if (webActive >= (settings.webConcurrency ?? 4)) return json(response, 429, { error: copy.en.web.wait });
+      if (!brain) return json(response, 503, { error: copy.web.disabled });
+      if (webActive >= (settings.webConcurrency ?? 4)) return json(response, 429, { error: copy.web.wait });
       webActive++;
       let lock: string | undefined;
       try {
@@ -156,10 +152,10 @@ export function createApp(settings: Settings) {
         }
         const session = `web:${sessionId}`;
         if (settings.duelEnabled) {
-          if (webLocks.has(session)) return json(response, 429, { error: copy.en.web.wait });
+          if (webLocks.has(session)) return json(response, 429, { error: copy.web.wait });
           const day = String(dailyNumber(receivedAt));
           if (day !== webDay) { webDay = day; webRequests = 0; }
-          if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: copy.en.web.tomorrow });
+          if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: copy.web.tomorrow });
           webRequests++;
           webLocks.add(session);
           lock = session;
@@ -215,7 +211,7 @@ export function createApp(settings: Settings) {
       json(response, 200, { accepted: true });
       return;
     }
-    json(response, 404, { error: copy.en.web.missing });
+    json(response, 404, { error: copy.web.missing });
   }
 
   return { server, worker };

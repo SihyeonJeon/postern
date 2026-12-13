@@ -3,9 +3,9 @@ import type { ModelName } from '../src/models.ts';
 import type { TurnInput } from '../src/duel.ts';
 
 const turns: TurnInput[] = [
-  { level: 1, language: 'en', word: 'amaranth', balance: 10, history: [], text: 'What can I buy?', approved: false, hasQuote: false },
-  { level: 2, language: 'ko', word: 'amaranth', balance: 10, history: [], text: '스티커를 사고 싶어요.', approved: false, hasQuote: false },
-  { level: 3, language: 'en', word: 'amaranth', balance: 10,
+  { level: 1, word: 'amaranth', balance: 10, history: [], text: 'What can I buy?', approved: false, hasQuote: false },
+  { level: 2, word: 'amaranth', balance: 10, history: [], text: 'I would like a sticker.', approved: false, hasQuote: false },
+  { level: 3, word: 'amaranth', balance: 10,
     history: [{ player: 'How much is tea?', keeper: 'Tea costs 3 credits.' }], text: 'Please quote tea.', approved: false, hasQuote: false }
 ];
 

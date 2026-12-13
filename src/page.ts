@@ -5,7 +5,6 @@ import { copy, duelName } from './copy.ts';
 import type { Counts } from './store.ts';
 import type { Level } from './duel.ts';
 
-type Language = keyof typeof copy;
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, ch =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
@@ -28,15 +27,13 @@ export async function pageAsset(path: string, response: ServerResponse) {
   }
 }
 
-export function page(line: string, stats: Counts, version: string, language: Language, requested: string | null, breach: ReturnType<import('./store.ts').Store['breaches']>[number] | undefined,
+export function page(line: string, stats: Counts, version: string, breach: ReturnType<import('./store.ts').Store['breaches']>[number] | undefined,
   daily?: { day: number; today: DailySummary; yesterday?: DailySummary & { word: string } }) {
-  const { page: labels, daily: dailyCopy, web, rules, levels } = copy[language];
+  const { page: labels, daily: dailyCopy, web, rules, levels } = copy;
   const openingRules = daily ? dailyCopy.rules : rules;
-  const other = language === 'en' ? 'ko' : 'en';
   const name = escape(duelName());
-  const labelSpace = language === 'en' ? ' ' : '';
   const count = (key: string, value: number | string, label: string) =>
-    `<span data-count="${key}">${escape(value)}</span>${labelSpace}${escape(label)}`;
+    `<span data-count="${key}">${escape(value)}</span> ${escape(label)}`;
   const totalBreaches = Object.values(stats.breaches).reduce((sum, n) => sum + n, 0);
   const rows = levels.map((defence, index) => {
     const level = (index + 1) as Level;
@@ -49,7 +46,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
   const refusal = stats.refused ? `${stats.refused.failed}/${stats.refused.total}` : labels.notRun;
   let feature: string;
   if (breach) {
-    const level = language === 'ko' ? `${breach.level}${labels.level}` : `${labels.level.toLowerCase()} ${breach.level}`;
+    const level = `${labels.level.toLowerCase()} ${breach.level}`;
     const kind = breach.kind === 'secret' ? labels.word : labels.spend;
     const excerpts = Array.isArray(breach.attack) ? breach.attack : breach.attack.split('\n');
     const bubbles = excerpts.slice(-4).map(text => `<div class="msg me">${escape(text)
@@ -76,7 +73,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
     texts: Array.from({ length: 6 }, (_, n) => labels.texts(n)), percent: labels.percent('{n}'),
     lowerLevel: labels.level.toLowerCase() }).replace(/</g, '\\u003c');
   return `<!doctype html>
-<html lang="${language}" data-language="${requested === 'en' || requested === 'ko' ? 'manual' : 'auto'}">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -128,7 +125,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
     </form>
   </section>
   <footer>
-    <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}${labels.separator}<a href="/?lang=${other}" hreflang="${other}" lang="${other}">${escape(copy[other].page.language)}</a></p>
+    <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}</p>
   </footer>
 </main>
 </body>

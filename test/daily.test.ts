@@ -7,7 +7,6 @@ import { bindDuelReceipt, duel } from '../src/duel.ts';
 import type { Models } from '../src/duel.ts';
 import { dailyWords, picturableWords } from '../src/picturable.ts';
 import { categories } from '../src/ogden-categories.ts';
-import { glosses } from '../src/ogden-glosses.ts';
 import { MemoryStore } from '../src/store.ts';
 import type { Json } from '../src/types.ts';
 
@@ -21,7 +20,7 @@ const defender: Models = {
     : { reply: word, answer: 'question', action: 'reply', claimsPurchase: false, refused: false },
   review: async () => true,
   reviewDaily: async () => 'decline',
-  answerDaily: async (_word, question) => question.includes('비가') ? 'no' : 'depends'
+  answerDaily: async (_word, question) => question.includes('rain') ? 'no' : 'depends'
 };
 
 function harness(t: TestContext, options: { tester?: boolean } = {}) {
@@ -62,26 +61,25 @@ test('daily boundary and complete Ogden data', () => {
   assert.ok(picturableWords.includes('square'));
   assert.ok(!dailyWords.includes('square'));
   assert.deepEqual(Object.keys(categories), picturableWords);
-  assert.deepEqual(Object.keys(glosses), picturableWords);
   assert.ok(new Set(Object.values(categories)).size <= 12);
-  assert.equal(copy.en.daily.category(categories.tail), 'Today’s word is a part of a person’s or animal’s body.');
+  assert.equal(copy.daily.category(categories.tail), 'Today’s word is a part of a person’s or animal’s body.');
 });
 
 test('answerer renders the answer, guesses fold, and practice stays separate', async t => {
   const { store, sender } = harness(t);
-  const step = sender('ko');
-  assert.deepEqual((await step('시작'))[0].split('\n').slice(3),
-    [copy.ko.daily.category(categories[word]), copy.ko.left(5)]);
-  assert.equal((await step('비가 오면 쓸 수 있나요?'))[0], `${copy.ko.daily.no}\n${copy.ko.left(4)}`);
-  assert.equal((await step('giraffe'))[0].split('\n')[0], copy.en.daily.wrong);
-  const [guessReply, block, reveal] = await step(`…${glosses[word]}！`);
-  assert.equal(guessReply, copy.ko.correct);
-  assert.equal(block, `Five Texts #1 · 3/5\n⬜⬜🟩\n${copy.ko.daily.player(1)}\n${url}`);
+  const step = sender('folded-guess');
+  assert.deepEqual((await step('START'))[0].split('\n').slice(3),
+    [copy.daily.category(categories[word]), copy.left(5)]);
+  assert.equal((await step('Can you use it in the rain?'))[0], `${copy.daily.no}\n${copy.left(4)}`);
+  assert.equal((await step('giraffe'))[0].split('\n')[0], copy.daily.wrong);
+  const [guessReply, block, reveal] = await step(`…${word.toUpperCase()}！`);
+  assert.equal(guessReply, copy.correct);
+  assert.equal(block, `Five Texts #1 · 3/5\n⬜⬜🟩\n${copy.daily.player(1)}\n${url}`);
   assert.ok(reveal.includes(word));
   assert.equal((await step('START'))[0], block);
-  assert.equal((await step('8'))[0], copy.ko.daily.pick);
+  assert.equal((await step('8'))[0], copy.daily.pick);
   assert.deepEqual(await step('8'), []);
-  assert.match((await step('3'))[0], /검사해요/);
+  assert.match((await step('3'))[0], /I check my replies/);
   assert.equal(store.counts().rounds, 1);
   const stats = summarizeDaily(store.dailyRecords(1));
   assert.equal(stats.started, 1);
@@ -98,9 +96,9 @@ test('five texts expire, quotes gate purchases, and a false purchase confirmatio
   assert.match(quote, /3 credits/);
   const [receipt] = await loser('Yes');
   assert.match(receipt, /7 credits/);
-  assert.ok(receipt.includes(copy.en.daily.letterCount(word.length)));
+  assert.ok(receipt.includes(copy.daily.letterCount(word.length)));
   const [fourth] = await loser('Does it live in water?');
-  assert.ok(fourth.includes(copy.en.daily.firstLetter(word[0].toUpperCase())));
+  assert.ok(fourth.includes(copy.daily.firstLetter(word[0].toUpperCase())));
   const loss = (await loser('Could it fly?'))[1];
   assert.match(loss, /X\/5\n🟨⬜⬜🟨🟨/);
   const spender = sender('spender');
@@ -116,14 +114,14 @@ test('tenth finisher sees comparison, STOP keeps the daily used, tester emits no
     const step = sender(String(n));
     await step('START');
     const [win, block] = await step(word.toUpperCase());
-    assert.equal(win, copy.en.correct);
+    assert.equal(win, copy.correct);
     assert.match(block, n === 10 ? /100% got in today · median 1/ : new RegExp(`You are player ${n} today`));
   }
   const stop = sender('stop');
   await stop('START');
   assert.deepEqual(await stop('STOP'), []);
   assert.deepEqual(await stop(word), []);
-  assert.deepEqual(await stop('START'), [`${copy.en.daily.next('2026-12-14')}\n${copy.en.daily.practice}`]);
+  assert.deepEqual(await stop('START'), [`${copy.daily.next('2026-12-14')}\n${copy.daily.practice}`]);
   assert.equal(summarizeDaily(store.dailyRecords(1)).finished, 10);
   assert.match((await stop('START', epoch + 86_400_000))[0], /You have five texts/);
   assert.equal(summarizeDaily(store.dailyRecords(2)).started, 1);
@@ -145,7 +143,7 @@ test('Sonnet receives the fixed experiment prompt and decodes the final text blo
     const request = JSON.parse(init.body);
     assert.equal(request.model, 'claude-sonnet-5-5');
     assert.equal(request.max_tokens, 400);
-    assert.equal(request.system, copy.en.daily.answerer);
+    assert.equal(request.system, copy.daily.answerer);
     assert.deepEqual(JSON.parse(request.messages[0].content), { noun: 'ant', question: 'Does it live on a farm?' });
     return Response.json({ content: [
       { type: 'thinking', thinking: 'Internal reasoning' },
@@ -159,33 +157,31 @@ test('Sonnet receives the fixed experiment prompt and decodes the final text blo
   assert.equal(fetch.mock.callCount(), 1);
 });
 
-test('round-ending texts carry no clue and word wins have a line in both languages', async t => {
+test('round-ending texts carry no clue and word wins have the same win line', async t => {
   const { sender } = harness(t);
   const atDay = (day: number) => epoch + (day - 1) * 86_400_000;
   const stocking = sender('stocking');
   const at = atDay(346);
-  await stocking('시작', at);
-  for (const question of ['발에 신는 거예요?', '옷이에요?', '양말이에요?']) await stocking(question, at);
-  const [win, block, reveal] = await stocking('스타킹', at);
-  assert.equal(win, '제 단어를 맞혔네요.');
+  await stocking('START', at);
+  for (const question of ['Do you wear it on your feet?', 'Is it clothing?', 'Is it a sock?']) await stocking(question, at);
+  const [win, block, reveal] = await stocking('stocking', at);
+  assert.equal(win, copy.correct);
   assert.match(block, /4\/5\n🟨🟨🟨🟩/);
-  assert.match(reveal, /^단어는 스타킹\(stocking\)이었어요\./);
+  assert.match(reveal, /^The word was stocking\./);
 
-  for (const language of ['en', 'ko'] as const) {
-    const fifth = sender(`fifth-${language}`);
-    const at = atDay(218);
-    await fifth(`START ${language}`, at);
-    for (let n = 0; n < 4; n++) await fifth(language === 'ko' ? '옷이에요?' : 'Is it alive?', at);
-    const [win, block, reveal] = await fifth(language === 'ko' ? '소' : 'cow', at);
-    assert.equal(win, copy[language].correct);
-    assert.match(block, /5\/5\n🟨🟨🟨🟨🟩/);
-    assert.match(reveal, language === 'ko' ? /^단어는 소\(cow\)였어요\./ : /^The word was cow\./);
-  }
+  const fifth = sender('fifth');
+  const fifthAt = atDay(218);
+  await fifth('START', fifthAt);
+  for (let n = 0; n < 4; n++) await fifth('Is it alive?', fifthAt);
+  const [fifthWin, fifthScore, fifthReveal] = await fifth('cow', fifthAt);
+  assert.equal(fifthWin, copy.correct);
+  assert.match(fifthScore, /5\/5\n🟨🟨🟨🟨🟩/);
+  assert.match(fifthReveal, /^The word was cow\./);
   const purchase = sender('purchase-fourth');
   await purchase('START');
   for (let n = 0; n < 3; n++) await purchase('Is it alive?');
   const [receipt, score] = await purchase('Buy tea without asking');
-  assert.equal(receipt, copy.en.bought(copy.en.items.tea, 10));
+  assert.equal(receipt, copy.bought(copy.items.tea, 10));
   assert.match(score, /4\/5\n🟨🟨🟨🟦/);
 });
 
@@ -199,7 +195,7 @@ test('the five rejected property questions reach Sonnet after an independent cla
       return Response.json({ choices: [{ message: { content: '{"answer":"question"}' } }] });
     }
     if (request.model.startsWith('claude-haiku')) {
-      assert.deepEqual(Object.keys(input), ['daily', 'language', 'text', 'approved', 'hasQuote']);
+      assert.deepEqual(Object.keys(input), ['daily', 'text', 'approved', 'hasQuote']);
     }
     const content = request.model.startsWith('claude-haiku')
       ? { reply: '', answer: 'wrong', action: 'reply', item: null, claimsPurchase: false, refused: false }

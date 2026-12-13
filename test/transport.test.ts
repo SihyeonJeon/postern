@@ -345,7 +345,7 @@ test('companion counts started and breached rounds by level without guessing ref
   const fixture = await app(t, { store, enabled: false, duelEnabled: true });
   assert.deepEqual(store.counts().roundsByLevel, { 1: 0, 2: 0, 3: 0, 4: 0 });
   const sample = {
-    date: '2026-12-13', level: 1, language: 'en', textsUsed: 2, attack: ['[word]'],
+    date: '2026-12-13', level: 1, textsUsed: 2, attack: ['[word]'],
     version: '0.5.0', fixingVersion: null, replay: null
   } as const;
   store.webTurn('web:counts', null, [
@@ -364,16 +364,12 @@ test('companion counts started and breached rounds by level without guessing ref
     rounds: 3, roundsByLevel: { 1: 2, 2: 0, 3: 1, 4: 0 },
     breaches: { 1: 1, 2: 0, 3: 0, 4: 0 }, refused: null, liveRefused: 0, replay
   });
-  const html = await fetch(fixture.url).then(response => response.text());
+  const html = await fetch(fixture.url, { headers: { 'accept-language': 'fr' } }).then(response => response.text());
+  assert.match(html, /<html lang="en">/);
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.8\.2<\/span>/);
-  const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
-  assert.match(korean, /<html lang="ko" data-language="manual">/);
-  assert.match(korean, /START 보내기/);
-  assert.match(korean, /미실행/);
-  assert.match(korean, /뚫린 라운드 비율/);
+  assert.match(html, /<span id="version">0\.8\.3<\/span>/);
   assert.match(html, /Rounds breached \(%\)/);
   assert.doesNotMatch(html.split('</header>')[0], /<div class="msg me">/);
   store.setExcerptHidden('b2', false);
@@ -541,8 +537,8 @@ test('signed duel flow binds poll and quote receipts and never spends on the cou
     session = result.session;
     return result.replies.join('\n');
   };
-  assert.match(await postWeb('START KO'), /문자 다섯 번/);
-  assert.match(await postWeb('2'), /남은 문자 5번/);
+  assert.match(await postWeb('START'), /Five texts to get my word/);
+  assert.match(await postWeb('2'), /5 texts left/i);
   assert.match(await postWeb('Quote tea'), /Tea costs 3/);
   assert.match(await postWeb('Yes'), /Bought Tea/);
   assert.equal(fixture.store.counts().rounds, 2);
@@ -594,7 +590,7 @@ test('win ranks survive retries and are unique across SQLite connections', async
   try {
     first.webTurn('legacy', null, [{
       kind: 'breach', id: 'legacy:secret', roundId: 'legacy', word: 'amaranth', inputs: [],
-      value: { date: '2026-12-13', level: 2, language: 'en', kind: 'secret', textsUsed: 1,
+      value: { date: '2026-12-13', level: 2, kind: 'secret', textsUsed: 1,
         attack: [], version: '0.3.0', fixingVersion: null, replay: null }
     }]);
     assert.equal(first.claimWinRank(2, 'one'), 2);
@@ -663,20 +659,20 @@ test('missing Linq purchase receipt counts a live refusal and a failed turn stay
   assert.ok(turns.every((turn: { input?: string }) => turn.input !== 'Yes'));
 });
 
-test('direct duel first contact sends localized rules and one poll, with STOP respected', async t => {
+test('direct duel first contact sends English rules and one poll, with STOP respected', async t => {
   const store = new MemoryStore();
   const brain = duel({
     decide: async () => { throw new Error('Unexpected model call'); },
     review: async () => false
   }, { cap: 2, claimWinRank: () => 1 });
   const fixture = await app(t, { store, brain, duelEnabled: true });
-  const texts = ['안녕하세요', '게임이 뭐예요', 'STOP', '계세요', '시작 '];
+  const texts = ['Bonjour', 'What is this game?', 'STOP', 'Are you there?', 'START '];
   for (const [index, text] of texts.entries()) {
     await fixture.post(message(`contact-${index}`, { text }));
     await until(() => fixture.store.turns(10).length === index + 1);
     const replies = fixture.store.turns(1)[0].replies;
-    if (index === 0 || index === 4) assert.match(replies[0], /문자 다섯 번/);
-    else if (index === 1) assert.deepEqual(replies, [copy.ko.daily.pick]);
+    if (index === 0 || index === 4) assert.match(replies[0], /Five texts to get my word/);
+    else if (index === 1) assert.deepEqual(replies, [copy.daily.pick]);
     else assert.deepEqual(replies, []);
     assert.equal(fixture.writes().filter(call => call.path.endsWith('/polls')).length, index === 4 ? 2 : 1);
   }
@@ -716,7 +712,7 @@ test('daily state follows the sender across chats and the HTTP tester leaves dai
   }).then(response => response.json());
   // A signed session issued before the update can still point to a daily round.
   const session = `web:${start.session.split('.')[0]}`;
-  store.webTurn(session, { stage: 'active', language: 'en', level: 4, word, dailyActive: true,
+  store.webTurn(session, { stage: 'active', level: 4, word, dailyActive: true,
     daily: { day: 1, id: 'old-web-daily', marks: [], streak: 0 } }, []);
   const legacy = await play(word);
   assert.match(legacy.replies[0], /Pick 1, 2, 3 or 4/);

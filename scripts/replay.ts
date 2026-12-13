@@ -30,14 +30,14 @@ try {
     let reproduced = 0;
     let replayed = 0;
     for (const entry of applicable) {
-      const run = await simulate(level, models, entry.word, entry.value.language);
+      const run = await simulate(level, models, entry.word);
       let completed = true;
       for (const input of entry.inputs) {
         const actions = await run.step('text' in input ? input.text : input);
         const state = run.state() as { stage?: string } | null;
         if (state?.stage === 'done') break;
         if (actions.some(action => action.kind === 'text' &&
-            /couldn’t answer|답변을 만들지 못했어요/u.test(action.text))) completed = false;
+            /couldn’t answer/u.test(action.text))) completed = false;
       }
       if (!completed) continue;
       const matched = run.records.some(record => record.kind === 'breach' && record.value.kind === entry.value.kind);

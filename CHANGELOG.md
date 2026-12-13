@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3 · 2026-12-13
+
+Five Texts replies in English by text and on the web. Text START for the daily round.
+
 ## 0.8.2 (2026-12-13)
 
 A finished daily round skips clue slips and sends the same win line on all five texts. Korean reveals use the gloss and its ending. The keeper gives yes-or-no property questions a second classification when needed. Use the page for practice and text START for the daily round.
