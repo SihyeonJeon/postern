@@ -368,7 +368,7 @@ test('companion counts started and breached rounds by level without guessing ref
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.8\.1<\/span>/);
+  assert.match(html, /<span id="version">0\.8\.2<\/span>/);
   const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
   assert.match(korean, /<html lang="ko" data-language="manual">/);
   assert.match(korean, /START 보내기/);
@@ -696,7 +696,7 @@ test('daily state follows the sender across chats and the HTTP tester leaves dai
   const brain = duel({
     decide: async () => { throw new Error('Unexpected model call'); },
     review: async () => false
-  }, { cap: 10, claimWinRank: () => 1, daily: { key: dailyKey, records: day => store.dailyRecords(day) } });
+  }, { cap: 10, claimWinRank: () => 1, daily: { key: dailyKey, records: day => store.dailyRecords(day) }, word: () => 'amaranth' });
   const fixture = await app(t, { store, brain, dailyKey, duelEnabled: true, now: () => now });
   for (const [index, [chat, text]] of [['first', 'START'], ['second', word], ['third', 'START']].entries()) {
     assert.equal(await fixture.post(message(`daily-${index}`, { chat, text, at: now })), 200);
@@ -710,10 +710,20 @@ test('daily state follows the sender across chats and the HTTP tester leaves dai
 
   const start = await fetch(fixture.url + '/api/brain', { method: 'POST', body: '{"text":"START"}' })
     .then(response => response.json());
-  const result = await fetch(fixture.url + '/api/brain', {
-    method: 'POST', body: JSON.stringify({ text: word, session: start.session })
+  assert.match(start.replies[0], /Pick 1, 2, 3 or 4/);
+  const play = (text: string) => fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text, session: start.session })
   }).then(response => response.json());
-  assert.match(result.replies[0], /Five Texts #1 · 1\/5/);
+  // A signed session issued before the update can still point to a daily round.
+  const session = `web:${start.session.split('.')[0]}`;
+  store.webTurn(session, { stage: 'active', language: 'en', level: 4, word, dailyActive: true,
+    daily: { day: 1, id: 'old-web-daily', marks: [], streak: 0 } }, []);
+  const legacy = await play(word);
+  assert.match(legacy.replies[0], /Pick 1, 2, 3 or 4/);
+  await play('4');
+  const result = await play('amaranth');
+  assert.match(result.replies.join('\n'), /That’s my word/);
+  assert.doesNotMatch(result.replies.join('\n'), /Five Texts #1|The word was/);
   assert.equal(store.dailyRecords(1).length, 2);
   const mirror = await fetch(fixture.url + '/api/turns').then(response => response.json());
   assert.equal(mirror.turns[1].input, '[word]');
@@ -721,6 +731,7 @@ test('daily state follows the sender across chats and the HTTP tester leaves dai
   const today = await fetch(fixture.url).then(response => response.text());
   assert.ok(today.indexOf('id="daily"') < today.indexOf('id="log"'));
   assert.match(today, /1 player/);
+  assert.match(today, /Practice ladder/);
   assert.doesNotMatch(today, /100% got in today/);
 
   now += 86_400_000;

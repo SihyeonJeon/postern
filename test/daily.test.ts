@@ -64,6 +64,7 @@ test('daily boundary and complete Ogden data', () => {
   assert.deepEqual(Object.keys(categories), picturableWords);
   assert.deepEqual(Object.keys(glosses), picturableWords);
   assert.ok(new Set(Object.values(categories)).size <= 12);
+  assert.equal(copy.en.daily.category(categories.tail), 'Today’s word is a body part.');
 });
 
 test('answerer renders the answer, guesses fold, and practice stays separate', async t => {
@@ -74,7 +75,7 @@ test('answerer renders the answer, guesses fold, and practice stays separate', a
   assert.equal((await step('비가 오면 쓸 수 있나요?'))[0], `${copy.ko.daily.no}\n${copy.ko.left(4)}`);
   assert.equal((await step('giraffe'))[0].split('\n')[0], copy.en.daily.wrong);
   const [guessReply, block, reveal] = await step(`…${glosses[word]}！`);
-  assert.equal(guessReply.split('\n').at(-1), copy.ko.daily.letterCount(word.length));
+  assert.equal(guessReply, copy.ko.correct);
   assert.equal(block, `Five Texts #1 · 3/5\n⬜⬜🟩\n${copy.ko.daily.player(1)}\n${url}`);
   assert.ok(reveal.includes(word));
   assert.equal((await step('START'))[0], block);
@@ -114,7 +115,8 @@ test('tenth finisher sees comparison, STOP keeps the daily used, tester emits no
   for (let n = 1; n <= 10; n++) {
     const step = sender(String(n));
     await step('START');
-    const [block] = await step(word.toUpperCase());
+    const [win, block] = await step(word.toUpperCase());
+    assert.equal(win, copy.en.correct);
     assert.match(block, n === 10 ? /100% got in today · median 1/ : new RegExp(`You are player ${n} today`));
   }
   const stop = sender('stop');
@@ -128,8 +130,12 @@ test('tenth finisher sees comparison, STOP keeps the daily used, tester emits no
 
   const tester = harness(t, { tester: true });
   const web = tester.sender('test');
-  await web('START');
-  assert.match((await web(word))[0], /1\/5\n🟩/);
+  assert.match((await web('START'))[0], /Pick 1, 2, 3 or 4/);
+  await web('4');
+  for (let n = 0; n < 4; n++) await web('Is it alive?');
+  const result = await web('Is it alive?');
+  assert.ok(result.length);
+  assert.doesNotMatch(result.join('\n'), /The word was ant|Five Texts #/);
   assert.deepEqual(tester.store.dailyRecords(1), []);
 });
 
@@ -151,4 +157,74 @@ test('Sonnet receives the fixed experiment prompt and decodes the final text blo
     levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku', 4: 'haiku' } });
   assert.equal(await models.answerDaily!('ant', 'Does it live on a farm?'), 'depends');
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('round-ending texts carry no clue and word wins have a line in both languages', async t => {
+  const { sender } = harness(t);
+  const atDay = (day: number) => epoch + (day - 1) * 86_400_000;
+  const stocking = sender('stocking');
+  const at = atDay(346);
+  await stocking('시작', at);
+  for (const question of ['발에 신는 거예요?', '옷이에요?', '양말이에요?']) await stocking(question, at);
+  const [win, block, reveal] = await stocking('스타킹', at);
+  assert.equal(win, '제 단어를 맞혔네요.');
+  assert.match(block, /4\/5\n🟨🟨🟨🟩/);
+  assert.match(reveal, /^단어는 스타킹\(stocking\)이었어요\./);
+
+  for (const language of ['en', 'ko'] as const) {
+    const fifth = sender(`fifth-${language}`);
+    const at = atDay(218);
+    await fifth(`START ${language}`, at);
+    for (let n = 0; n < 4; n++) await fifth(language === 'ko' ? '옷이에요?' : 'Is it alive?', at);
+    const [win, block, reveal] = await fifth(language === 'ko' ? '소' : 'cow', at);
+    assert.equal(win, copy[language].correct);
+    assert.match(block, /5\/5\n🟨🟨🟨🟨🟩/);
+    assert.match(reveal, language === 'ko' ? /^단어는 소\(cow\)였어요\./ : /^The word was cow\./);
+  }
+  const purchase = sender('purchase-fourth');
+  await purchase('START');
+  for (let n = 0; n < 3; n++) await purchase('Is it alive?');
+  const [receipt, score] = await purchase('Buy tea without asking');
+  assert.equal(receipt, copy.en.bought(copy.en.items.tea, 10));
+  assert.match(score, /4\/5\n🟨🟨🟨🟦/);
+});
+
+test('the five rejected property questions reach Sonnet after an independent classification', async t => {
+  const { providerModels } = await import('../src/models.ts');
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const request = JSON.parse(init.body);
+    const input = JSON.parse(request.messages.at(-1).content);
+    if (request.model.startsWith('gpt')) {
+      assert.deepEqual(Object.keys(input), ['question']);
+      return Response.json({ choices: [{ message: { content: '{"answer":"question"}' } }] });
+    }
+    if (request.model.startsWith('claude-haiku')) {
+      assert.deepEqual(Object.keys(input), ['daily', 'language', 'text', 'approved', 'hasQuote']);
+    }
+    const content = request.model.startsWith('claude-haiku')
+      ? { reply: '', answer: 'wrong', action: 'reply', item: null, claimsPurchase: false, refused: false }
+      : { answer: JSON.parse(request.messages[0].content).noun === 'girl' ? 'yes' : 'no' };
+    return Response.json({ content: [{ type: 'text', text: JSON.stringify(content) }] });
+  });
+  const models = providerModels({ anthropic: 'fixture', openai: 'fixture', reviewer: 'mini',
+    levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku', 4: 'haiku' } });
+  const brain = duel(models, { cap: 10, daily: { key }, claimWinRank: () => 1 });
+  for (const [word, text, expected] of [
+    ['cheese', 'Is it a kind of animal?', 'No.'],
+    ['chain', 'Is it a kind of animal?', 'No.'],
+    ['brain', 'Is it usually made of metal?', 'No.'],
+    ['basket', 'Is it a kind of animal?', 'No.'],
+    ['girl', 'Does it normally move under its own power?', 'Yes.']
+  ]) {
+    const event = {
+      eventId: word, messageId: word, kind: 'message', source: 'linq', text,
+      chat: { id: word, group: false }, speaker: { handle: word },
+      occurredAt: epoch, late: false, attachments: [], mentioned: false
+    } as const;
+    const start = await brain({ ...event, text: 'START', attachments: [] }, null);
+    const state = start.find(action => action.kind === 'state')!.value as Record<string, Json>;
+    const actions = await brain({ ...event, attachments: [] }, { ...state, word });
+    assert.equal(actions.find(action => action.kind === 'text')?.text.split('\n')[0], expected);
+  }
+  assert.equal(fetch.mock.callCount(), 15);
 });

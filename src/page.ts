@@ -121,7 +121,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
   </section>
   <section id="tester">
     <h2>${escape(labels.tester)}</h2>
-    <div class="thread" role="log"><div class="msg them">${escape(openingRules)}</div></div>
+    <div class="thread" role="log"><div class="msg them">${escape(daily ? labels.testerRules : rules)}</div></div>
     <form>
       <input type="text" name="text" aria-label="${escape(web.message)}" placeholder="${escape(labels.prompt)}" maxlength="10000" required>
       <button type="submit">${escape(web.send)}</button>

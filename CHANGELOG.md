@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 (2026-12-13)
+
+A finished daily round skips clue slips and sends the same win line on all five texts. Korean reveals use the gloss and its ending. The keeper gives yes-or-no property questions a second classification when needed. Use the page for practice and text START for the daily round.
+
 ## 0.8.1 (2026-12-13)
 
 Wrong answers steered the lead off course in hand-played round 6. After the answer experiment, Claude Sonnet 5.5 answers yes, no or depends. The keeper gives the word length after text three and the first letter after text four. The daily pool has 177 words.

@@ -1,0 +1,17 @@
+[Unit]
+Description=Five Texts
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/five-texts/app
+EnvironmentFile=%h/.config/five-texts/runtime.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node --max-old-space-size=256 src/main.ts
+UMask=0077
+Restart=on-failure
+RestartSec=3
+MemoryMax=400M
+
+[Install]
+WantedBy=default.target

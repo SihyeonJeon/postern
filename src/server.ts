@@ -15,7 +15,7 @@ import { Worker } from './worker.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
-  dailyKey?: string; webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
+  dailyKey?: string; webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; webConcurrency?: number; reorderMs?: number; now?: () => number;
 };
 
 class BadRequest extends Error {
@@ -138,7 +138,7 @@ export function createApp(settings: Settings) {
     }
     if (request.method === 'POST' && path === '/api/brain') {
       if (!brain) return json(response, 503, { error: copy.en.web.disabled });
-      if (webActive >= 4) return json(response, 429, { error: copy.en.web.wait });
+      if (webActive >= (settings.webConcurrency ?? 4)) return json(response, 429, { error: copy.en.web.wait });
       webActive++;
       let lock: string | undefined;
       try {

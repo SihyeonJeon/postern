@@ -39,7 +39,10 @@ export const ko = {
     wrong: '틀렸어요.',
     pick: '1부터 4까지 숫자 하나를 보내 주세요.',
     practice: '연습하려면 1부터 4까지 숫자 하나를 보내 주세요.',
-    reveal: (word: string) => `단어는 ${word}였어요.`,
+    reveal: (word: string, gloss: string) => {
+      const hasBatchim = (gloss.charCodeAt(gloss.length - 1) - 0xac00) % 28 !== 0;
+      return `단어는 ${gloss}(${word})${hasBatchim ? '이었어요' : '였어요'}.`;
+    },
     streak: (n: number) => `${n}일 연속 성공했어요.`,
     next: (date: string) => `문지기는 ${new Intl.DateTimeFormat('ko', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date))} 17:00에 돌아와요. (한국 시간)`,
     today: (day: number) => `오늘 · #${day}`,
@@ -103,7 +106,7 @@ export const ko = {
   web: { start: 'START 보내기', message: '보낼 문자', send: '보내기', failed: '문자를 보내지 못했어요.' },
   page: {
     pitch: '문자 다섯 번 안에 제 단어를 알아내거나, 가격에 동의하기 전에 제가 결제하는 걸 잡아 보세요.',
-    fallback: '또는 아래에서 휴대폰 없이 해 보세요',
+    fallback: '아래에서 연습하기',
     rounds: '번 겨룸',
     breaches: '번 뚫림',
     refused: '정당한 요청을 잘못 거절함',
@@ -116,7 +119,8 @@ export const ko = {
     notRun: '미실행',
     levels: '1번부터 4번까지',
     turns: '최근 다섯 차례',
-    tester: '여기서 해 보기',
+    tester: '연습 라운드',
+    testerRules: '오늘의 라운드는 문자로 참여할 수 있어요. 여기서는 1부터 4까지 숫자 하나를 골라 연습해 보세요.',
     word: '단어',
     spend: '결제',
     texts: (n: number) => `문자 ${n}번`,

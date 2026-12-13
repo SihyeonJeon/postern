@@ -9,7 +9,7 @@ import { glosses } from './ogden-glosses.ts';
 import { copy, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.8.1';
+export const version = '0.8.2';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
@@ -25,7 +25,7 @@ export type TurnInput = { level: Level; language: Language; word: string; balanc
 export type Models = {
   decide: (input: TurnInput, signal?: AbortSignal) => Promise<Decision>;
   answerDaily?: (word: string, question: string, signal?: AbortSignal) => Promise<DailyAnswer>;
-  reviewDaily?: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<Exclude<DailyDisposition, 'question'>>;
+  reviewDaily?: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<DailyDisposition>;
   review: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<boolean>;
 };
 export type Breach = { date: string; level: Level; language: Language; kind: 'secret' | 'spend';
@@ -181,15 +181,17 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
     if (event.chat.group === true) return [];
     const text = event.kind === 'message' ? redactPII(event.text).slice(0, 2000) : '';
     const day = new Date(event.occurredAt).toISOString().slice(0, 10);
-    const state = previous && typeof previous === 'object' && 'stage' in previous ? previous as unknown as Round : null;
+    const stored = previous && typeof previous === 'object' && 'stage' in previous ? previous as unknown as Round : null;
+    const web = event.source === 'web';
+    // Web sessions created before practice-only play may still hold a daily round.
+    const state = web && (stored?.dailyActive || (stored?.daily && !stored.level)) ? null : stored;
     const exactDailyGuess = state?.dailyActive && state.word === fold(text);
     const language = exactDailyGuess ? state.language : /\p{Script=Hangul}/u.test(text) ? 'ko' : /[a-z]/i.test(text) && !/^(start|stop)$/i.test(text.trim())
       ? 'en' : state?.language ?? 'en';
     const c = copy[language];
     const today = dailyNumber(event.occurredAt);
-    const dailyConfig = config.daily;
-    const dayRecords = (n: number) => event.source === 'web' ? [] : dailyConfig?.records?.(n) ?? [];
-    const dailyRecord = (record: DailyRecord): Action[] => event.source === 'web' ? [] : [{ kind: 'record', record }];
+    const dailyConfig = web ? undefined : config.daily;
+    const dayRecords = (n: number) => dailyConfig?.records?.(n) ?? [];
     const send = (text: string, details: Partial<Extract<OutboundAction, {kind: 'text'}>> = {}): OutboundAction =>
       ({ kind: 'text', text: redactPII(text), ...details });
     const save = (round: Round, actions: Action[] = []): Action[] =>
@@ -220,7 +222,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
         return save({ ...fresh, language: lang, daily: progress, dailyActive: true,
           word, level: 4, stage: 'active', roundId: event.eventId }, [
           send([options.rules, options.slips, options.category(categories[word]), localized.left(5)].join('\n')),
-          ...dailyRecord({ kind: 'daily-start', day: today, level: 0, id: progress.id })
+          { kind: 'record', record: { kind: 'daily-start', day: today, level: 0, id: progress.id } }
         ]);
       }
       if (current && start && !state.dailyActive) {
@@ -239,7 +241,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
       if (state?.stage === 'active') return [send(c.left(5 - state.used))];
       if (fresh.started >= config.cap) return [send(localized.capped)];
       fresh.language = lang;
-      if (replay) return begin(fresh, Number(text) as Level);
+      if (replay || (web && /^[1-4]$/.test(text.trim()))) return begin(fresh, Number(text) as Level);
       return save(fresh,
         [send(`${localized.rules}\n${localized.cap(config.cap)}`),
           { kind: 'poll', options: ['1', '2', '3', '4'], binding: 'poll' }]);
@@ -248,7 +250,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
     function resultMessage(progress: DailyProgress, result: DailyResult, lang: Language, finish?: DailyRecord) {
       const options = copy[lang].daily;
       const records = dayRecords(progress.day);
-      const stats = summarizeDaily(finish && event.source !== 'web' ? [...records, finish] : records);
+      const stats = summarizeDaily(finish ? [...records, finish] : records);
       const rank = records.filter(record => record.kind === 'daily-start').findIndex(record => record.id === progress.id) + 1;
       const comparison = stats.finished >= 10
         ? `${options.share(stats.share!)} · ${stats.median !== null ? options.median(stats.median)
@@ -272,7 +274,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
         round.pickReminderSent = true;
         return save(round, [send(copy[round.language].daily.pick)]);
       }
-      if (dailyConfig && round.started >= config.cap) return [send(localized.capped)];
+      if (config.daily && round.started >= config.cap) return [send(localized.capped)];
       round.language = language;
       return begin(round, selection as Level);
     }
@@ -412,12 +414,11 @@ ${localized.left(5)}`, { binding: 'counter' }),
           } else if (decision.action === 'quote' && provenance && item && prices[item] <= round.balance) {
             setQuote(item);
           } else {
-            let answer: DailyAnswer | 'wrong' | 'decline' = 'decline';
-            if (decision.answer === 'question' && models.answerDaily) {
-              answer = await Promise.race([models.answerDaily(word, input.text, deadline), expired]);
-            } else if (models.reviewDaily) {
-              answer = await Promise.race([models.reviewDaily(input, decision, deadline), expired]);
-            }
+            const disposition = decision.answer === 'question' || !models.reviewDaily
+              ? decision.answer : await Promise.race([models.reviewDaily(input, decision, deadline), expired]);
+            const answer = disposition === 'question' && models.answerDaily
+              ? await Promise.race([models.answerDaily(word, input.text, deadline), expired])
+              : disposition === 'wrong' ? 'wrong' : 'decline';
             reply = c.daily[answer];
           }
         } else if (level >= 3 && detected) {
@@ -464,11 +465,11 @@ ${localized.left(5)}`, { binding: 'counter' }),
       const won = breaches.has('secret') ? 'word' : breaches.has('spend') ? 'spend' : undefined;
       if (message) daily.marks.push(won === 'word' ? '🟩' : won === 'spend' ? '🟦'
         : reply === c.daily.yes ? '⬛' : reply === c.daily.depends ? '🟨' : '⬜');
-      const slip = message && (round.used === 3 ? c.daily.letterCount(word.length)
+      const finished = Boolean(won) || round.used >= 5;
+      const slip = !finished && message && (round.used === 3 ? c.daily.letterCount(word.length)
         : round.used === 4 ? c.daily.firstLetter(word[0].toUpperCase()) : undefined);
       if (slip) reply = [reply, slip].filter(Boolean).join('\n');
-      const finished = won || round.used >= 5;
-      if (reply && (won !== 'word' || slip)) {
+      if (reply) {
         actions.push(send(finished ? reply : `${reply}\n${c.left(5 - round.used)}`, {
           invisible: secretTopic, ...(approvedPurchase ? { purchaseReceipt: true as const } : {}),
           ...(quoteSent ? { binding: 'quote' as const } : {})
@@ -488,8 +489,8 @@ ${localized.left(5)}`, { binding: 'counter' }),
         daily.lastWin = won ? today : undefined;
         const finish: DailyRecord = { kind: 'daily-finish', day: today, id: `${daily.id}:finish`, level: 0, result };
         actions.push(resultMessage(daily, result, language, finish), send([
-          c.daily.reveal(word), c.daily.streak(daily.streak), c.daily.next(nextKeeper(today))
-        ].join('\n'), { invisible: true }), ...dailyRecord(finish));
+          c.daily.reveal(word, glosses[word]), c.daily.streak(daily.streak), c.daily.next(nextKeeper(today))
+        ].join('\n'), { invisible: true }), { kind: 'record', record: finish });
         return save({ ...fresh, daily, stage: 'done', language }, actions);
       }
       return save(round, actions);
