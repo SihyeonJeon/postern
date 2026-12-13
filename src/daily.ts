@@ -7,8 +7,8 @@ const dayMs = 86_400_000;
 export const dailyNumber = (time: number) => Math.floor((time - epoch) / dayMs) + 1;
 export const nextKeeper = (day: number) => new Date(epoch + day * dayMs).toISOString().slice(0, 10);
 
-export function dailyWord(key: string, day: number) {
-  const hash = createHmac('sha256', key).update(String(day)).digest('hex');
+export function dailyWord(key: string, day: number, senderHash?: string) {
+  const hash = createHmac('sha256', key).update(senderHash === undefined ? String(day) : JSON.stringify([day, senderHash])).digest('hex');
   return dailyWords[Number(BigInt('0x' + hash) % BigInt(dailyWords.length))];
 }
 

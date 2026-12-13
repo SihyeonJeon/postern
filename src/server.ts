@@ -1,7 +1,7 @@
 import { publicExcerpt } from './privacy.ts';
 import { dailyNumber, dailyWord, summarizeDaily } from './daily.ts';
 import { copy } from './copy.ts';
-import { page, pageAsset } from './page.ts';
+import { page, pageAsset, posternPage } from './page.ts';
 import { bindDuelReceipt, version } from './duel.ts';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -15,7 +15,7 @@ import { trackInbound } from './shipmas.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
-  dailyKey?: string; webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; webConcurrency?: number; reorderMs?: number; now?: () => number;
+  dailyKey?: string; webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; posternEnabled?: boolean; webDailyLimit?: number; webConcurrency?: number; reorderMs?: number; now?: () => number;
 };
 
 class BadRequest extends Error {
@@ -76,7 +76,7 @@ export function createApp(settings: Settings) {
   }
   const key = settings.webhookSecret ? signingKey(settings.webhookSecret) : undefined;
   if (!Number.isFinite(reorderMs) || reorderMs < 0 || reorderMs > 5000) throw new Error('Invalid reorder window');
-  const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled, settings.dailyKey);
+  const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled, settings.dailyKey, settings.posternEnabled);
   let webActive = 0;
   const webKey = settings.webSessionKey || randomBytes(32);
   const webLocks = new Set<string>();
@@ -102,6 +102,10 @@ export function createApp(settings: Settings) {
     if (request.method === 'GET' && path === '/') {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       const day = dailyNumber(receivedAt);
+      if (settings.posternEnabled) {
+        response.end(posternPage(line, store.posternCounts(day), version, store.posternLog(100)));
+        return;
+      }
       const word = settings.dailyKey && day >= 1 ? dailyWord(settings.dailyKey, day) : undefined;
       const yesterday = settings.dailyKey && day > 1 ? summarizeDaily(store.dailyRecords(day - 1)) : undefined;
       const daily = word ? {
@@ -124,13 +128,18 @@ export function createApp(settings: Settings) {
       return;
     }
     if (request.method === 'GET' && path === '/api/turns') {
-      json(response, 200, { turns: store.publicTurns(5) });
+      json(response, 200, { turns: store.publicTurns(5, settings.posternEnabled) });
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {
-      return json(response, 200, store.counts());
+      return json(response, 200, settings.posternEnabled ? store.posternCounts(dailyNumber(receivedAt)) : store.counts());
     }
     if (request.method === 'GET' && path === '/api/breaches') {
+      if (settings.posternEnabled) {
+        const log = store.posternLog(url.searchParams.get('all') === '1' ? -1 : 100);
+        return json(response, 200, { findings: log.filter(record => record.kind === 'postern-try'),
+          disputes: log.filter(record => record.kind === 'postern-dispute') });
+      }
       return json(response, 200, { breaches: store.breaches(url.searchParams.get('all') === '1' ? -1 : 100) });
     }
     if (request.method === 'POST' && path === '/api/brain') {
@@ -179,6 +188,7 @@ export function createApp(settings: Settings) {
         json(response, 200, {
           replies: actions.flatMap(action => action.kind === 'text' ?
             [action.text] : []),
+          ...(settings.posternEnabled ? { source: 'web' } : {}),
           ...(settings.duelEnabled ? { session: `${sessionId}.${sign(sessionId)}` } : {})
         });
       } finally {

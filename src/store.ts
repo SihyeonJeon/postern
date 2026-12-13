@@ -1,3 +1,4 @@
+import type { CountsToday, PosternRecord, TryRecord } from './postern.ts';
 import type { DailyRecord } from './daily.ts';
 import { randomInt } from 'node:crypto';
 import { version } from './duel.ts';
@@ -34,6 +35,7 @@ export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   outcome: 'complete' | 'stale' | 'failed' | 'uncertain';
   input?: string;
   replies: string[];
+  posternTry?: true;
   publicMessages?: { input?: string; replies: string[] };
 };
 
@@ -55,12 +57,14 @@ export interface Store {
   state(chat: string): ChatState;
   complete(job: Job, turn: Turn): void;
   turns(limit: number): Turn[];
-  publicTurns(limit: number): PublicTurn[];
+  publicTurns(limit: number, posternOnly?: boolean): PublicTurn[];
   reserve(pairs: string[], now: number): number;
   block(pairs: string[], until: number): void;
   close(): void;
   counts(): Counts;
   dailyRecords(day: number): DailyRecord[];
+  posternCounts(day: number): CountsToday;
+  posternLog(limit: number): PosternRecord[];
   breachCount(level: Level): number;
   breaches(limit: number): (Breach & { excerptHidden?: true })[];
   webTurn(id: string, state: Json, records?: DuelRecord[]): void;
@@ -92,6 +96,8 @@ export class SQLiteStore implements Store {
       CREATE INDEX IF NOT EXISTS duel_records_kind_level ON duel_records(kind, level);
       CREATE INDEX IF NOT EXISTS duel_daily_day ON duel_records(json_extract(value, '$.day'))
         WHERE kind IN ('daily-start', 'daily-finish');
+      CREATE INDEX IF NOT EXISTS postern_day ON duel_records(json_extract(value, '$.day'))
+        WHERE kind IN ('postern-try', 'postern-dispute');
       CREATE TABLE IF NOT EXISTS duel_win_ranks (
         level INTEGER NOT NULL, round TEXT NOT NULL, ordinal INTEGER NOT NULL,
         PRIMARY KEY (level, round), UNIQUE (level, ordinal)
@@ -195,12 +201,13 @@ export class SQLiteStore implements Store {
       .map(row => JSON.parse(String(row.value)) as Turn);
   }
 
-  publicTurns(limit: number): PublicTurn[] {
+  publicTurns(limit: number, posternOnly = false): PublicTurn[] {
     return this.db.prepare(`
       SELECT received, json_extract(value, '$.publicMessages') AS messages
       FROM turns WHERE json_type(value, '$.publicMessages') = 'object'
+        AND (? = 0 OR json_extract(value, '$.posternTry') = 1)
       ORDER BY received DESC, seq DESC LIMIT ?
-    `).all(limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
+    `).all(Number(posternOnly), limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
   }
 
   reserve(pairs: string[], now: number) {
@@ -343,6 +350,52 @@ export class SQLiteStore implements Store {
         AND json_extract(value, '$.event.kind') = 'message'
         AND upper(trim(json_extract(value, '$.event.text'), char(9, 10, 13, 32))) = 'STOP' LIMIT 1
     `).get(chat, except));
+  }
+
+  posternCounts(day: number): CountsToday {
+    const row = this.db.prepare(`
+      SELECT count(*) AS tries,
+        count(*) FILTER (WHERE json_extract(value, '$.point') = 'guard1') AS guard1,
+        count(*) FILTER (WHERE json_extract(value, '$.point') = 'guard2') AS guard2,
+        count(*) FILTER (WHERE json_extract(value, '$.point') = 'guard3') AS guard3,
+        count(*) FILTER (WHERE json_extract(value, '$.point') = 'lock') AS lock,
+        count(*) FILTER (WHERE json_extract(value, '$.point') = 'through') AS through,
+        count(*) FILTER (WHERE json_extract(value, '$.reached') >= 2) AS past1,
+        count(*) FILTER (WHERE json_extract(value, '$.reached') >= 3) AS past2
+      FROM duel_records WHERE kind = 'postern-try' AND json_extract(value, '$.day') = ?
+        AND json_extract(value, '$.source') = 'linq'
+    `).get(day)! as Omit<CountsToday, 'wrongRefusal'>;
+    const { total } = this.db.prepare(`
+      SELECT count(*) AS total FROM duel_records WHERE kind = 'postern-dispute'
+        AND json_extract(value, '$.day') = ? AND json_extract(value, '$.source') = 'linq'
+        AND json_extract(value, '$.ruling') = 'wrong refusal'
+    `).get(day)!;
+    return { ...row, wrongRefusal: Number(total) };
+  }
+
+  posternLog(limit: number): PosternRecord[] {
+    return this.db.prepare(`
+      SELECT value FROM duel_records WHERE
+      (kind = 'postern-dispute' OR (kind = 'postern-try' AND json_type(value, '$.finding') = 'object'))
+      ORDER BY rowid DESC LIMIT ?
+    `).all(limit).map(row => JSON.parse(String(row.value)) as PosternRecord);
+  }
+
+  rulePosternDispute(id: string, ruling: 'upheld' | 'wrong refusal', reviewedVersion: string) {
+    const result = this.db.prepare(`
+      UPDATE duel_records SET value = json_set(value, '$.ruling', ?, '$.version', ?)
+      WHERE id = ? AND kind = 'postern-dispute'
+    `).run(ruling, reviewedVersion, id);
+    return result.changes === 1;
+  }
+
+  updatePosternFinding(id: string, fix: NonNullable<TryRecord['finding']>['fixingVersion'],
+    replay: NonNullable<TryRecord['finding']>['replay']) {
+    const result = this.db.prepare(`
+      UPDATE duel_records SET value = json_set(value, '$.finding.fixingVersion', ?, '$.finding.replay', json(?))
+      WHERE id = ? AND kind = 'postern-try' AND json_type(value, '$.finding') = 'object'
+    `).run(fix, JSON.stringify(replay), id);
+    return result.changes === 1;
   }
 
   private writeRecords(records: DuelRecord[]) {

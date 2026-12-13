@@ -16,6 +16,12 @@ async function read(path, options) {
 }
 
 function updateCounts(stats) {
+  if (labels.postern) {
+    for (const count of document.querySelectorAll('[data-count]')) {
+      count.textContent = stats[count.dataset.count];
+    }
+    return;
+  }
   select('[data-count="rounds"]').textContent = stats.rounds;
   select('[data-count="breaches"]').textContent = Object.values(stats.breaches).reduce((sum, count) => sum + count, 0);
   select('[data-count="refused"]').textContent = stats.refused ? `${stats.refused.failed}/${stats.refused.total}` : labels.notRun;
@@ -127,6 +133,11 @@ function startPage() {
   };
   refresh();
   setInterval(refresh, 30_000);
+
+  if (labels.postern) {
+    startTester();
+    return;
+  }
 
   const ledger = select('.ledger');
   const showAll = select('#show-all');

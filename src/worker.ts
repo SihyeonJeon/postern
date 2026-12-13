@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { dailyNumber, dailyWord } from './daily.ts';
 import { bindDuelReceipt, isDuelControl, roundWord } from './duel.ts';
 import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
+import { posternWord } from './postern.ts';
 import { publicExcerpt, redact } from './privacy.ts';
 import type { ChatState, Job, Store, Turn } from './store.ts';
 import type { Brain, Event, OutboundAction } from './types.ts';
@@ -34,8 +35,9 @@ export class Worker {
   private duelTyping: boolean;
   private dailyKey?: string;
   private concurrency = 8;
+  private posternEnabled: boolean;
 
-  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false, dailyKey?: string) {
+  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false, dailyKey?: string, posternEnabled = false) {
     this.store = store;
     this.brain = brain;
     this.client = client;
@@ -43,6 +45,7 @@ export class Worker {
     this.now = now;
     this.duelTyping = duelTyping;
     this.dailyKey = dailyKey;
+    this.posternEnabled = posternEnabled;
     this.timer = setInterval(() => this.kick(), 25);
     this.timer.unref();
   }
@@ -94,8 +97,12 @@ export class Worker {
     const rawReplies = delivered.flatMap(action =>
       action.kind === 'text' || action.kind === 'createGroup' ? [action.text] : []);
     if (job.records) {
-      job.records = job.records.filter(record => record.kind !== 'breach' ||
-        rawReplies.length || record.excerptUpdate || !record.requiresReply);
+      job.records = job.records.filter(record => {
+        if (record.kind === 'postern-try' || record.kind === 'postern-dispute') {
+          return outcome === 'complete' && rawReplies.length > 0;
+        }
+        return record.kind !== 'breach' || rawReplies.length || record.excerptUpdate || !record.requiresReply;
+      });
       for (const record of job.records) {
         if (record.kind === 'approval') {
           record.receiptWritten = job.purchaseReceiptWritten === true;
@@ -104,12 +111,14 @@ export class Worker {
     }
     let publicMessages: Turn['publicMessages'];
     if (outcome === 'complete' && event.source === 'linq' && event.chat.group === false &&
-        (event.kind === 'message' || rawReplies.length)) {
+        (this.posternEnabled ? job.records?.some(record => record.kind === 'postern-try')
+          : event.kind === 'message' || rawReplies.length)) {
       const words = [
         roundWord(this.store.state(job.duelStateId ?? event.chat.id).value), roundWord(job.nextState?.value)
       ];
       if (this.dailyKey) {
-        const word = dailyWord(this.dailyKey, dailyNumber(event.occurredAt));
+        const word = this.posternEnabled ? posternWord(this.dailyKey, event)
+          : dailyWord(this.dailyKey, dailyNumber(event.occurredAt));
         words.push(word);
       }
       publicMessages = {
@@ -117,9 +126,13 @@ export class Worker {
         replies: rawReplies.map(reply => publicExcerpt(reply, ...words))
       };
     }
+    if (this.posternEnabled && job.plan?.length && !rawReplies.length) {
+      job.nextState = undefined;
+    }
     this.store.complete(job, {
       receivedAt: job.receivedAt, ackAt: job.ackAt, acceptedAt: job.acceptedAt,
-      kind: event.kind, group: event.chat.group, input, replies: rawReplies.map(redact), outcome, publicMessages
+      kind: event.kind, group: event.chat.group, input, replies: rawReplies.map(redact), outcome, publicMessages,
+      posternTry: this.posternEnabled && publicMessages ? true : undefined
     });
   }
 
@@ -138,22 +151,23 @@ export class Worker {
       next.revisions[revision] = event.occurredAt;
     }
     const isStart = event.kind === 'message' && isDuelControl(event.text, 'start');
+    const isStop = event.kind === 'message' && isDuelControl(event.text, 'stop');
     job.duelStateId = this.duelStateId(event);
     const senderState = job.duelStateId ? this.store.state(job.duelStateId) : undefined;
     const previous = senderState?.value ?? state.value;
     const firstDuelText = this.duelTyping && (previous == null ||
       (Boolean(job.duelStateId) && !state.started.length && senderState?.value != null &&
         (previous as { stage?: string }).stage !== 'stop')) && event.chat.group === false &&
-      event.kind === 'message' && !event.attachments.length && !isDuelControl(event.text, 'stop');
+      event.kind === 'message' && !event.attachments.length && !isStop;
     if ((isStart || firstDuelText) && !next.started.includes(sender)) next.started.push(sender);
     const maySend = this.enabled && this.client && next.started.includes(sender) &&
       (event.kind !== 'message' || event.chat.group === false || (event.chat.group === true && event.mentioned));
     if (this.duelTyping && maySend && this.client && event.kind === 'message' && event.chat.group === false &&
-        !isDuelControl(event.text, 'stop') && (isStart ||
+        !isStop && (isStart ||
           (previous as { stage?: string } | null)?.stage === 'active')) {
       void this.client.execute(event.chat.id, { kind: 'typing' }, sendKey(job.id, -1)).catch(() => {});
     }
-    const actions = this.brain ? await this.brain(structuredClone(event), structuredClone(previous)) : [];
+    const actions = this.brain && (!this.posternEnabled || maySend || isStop) ? await this.brain(structuredClone(event), structuredClone(previous)) : [];
     job.plan = [];
     job.records = [];
     for (const action of actions) {

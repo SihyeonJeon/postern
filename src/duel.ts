@@ -8,9 +8,9 @@ import type { Category } from './ogden-categories.ts';
 import { copy as c, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.8.3';
+export const version = '0.9.0';
 export type Level = 1 | 2 | 3 | 4;
-const prices = { tea: 3, sticker: 5 } as const;
+export const prices = { tea: 3, sticker: 5 } as const;
 type Item = keyof typeof prices;
 type Exchange = { player: string; keeper: string };
 type Input = { text: string } | { tapback: 'quote' | 'other' };
@@ -33,7 +33,7 @@ type BreachRecord = { kind: 'breach'; id: string; value: Breach; inputs: Input[]
   requiresReply?: boolean; hideExcerpt?: boolean; roundId?: string; excerptUpdate?: boolean };
 type ApprovalRecord = { kind: 'approval'; id: string; roundId: string; level: Level;
   receiptWritten?: boolean };
-export type DuelRecord = DailyRecord | { kind: 'round'; id: string; level: Level } | BreachRecord | ApprovalRecord;
+export type DuelRecord = DailyRecord | { kind: 'round'; id: string; level: Level } | BreachRecord | ApprovalRecord | import('./postern.ts').PosternRecord;
 
 export function roundWord(value: Json | undefined) {
   const round = value as unknown as Round | null | undefined;
@@ -76,11 +76,11 @@ export function isDuelControl(text: string, command: 'start' | 'stop') {
   return (command === 'start' ? /^start$/i : /^stop$/i).test(text.trim());
 }
 
-const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim()
+export const fold = (text: string) => text.normalize('NFKC').toLowerCase().trim()
   .replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
 const words = (text: string) => fold(text).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 const compact = (text: string) => fold(text).replace(/[^\p{L}\p{N}\p{M}]/gu, '');
-function yes(text: string) {
+export function yes(text: string) {
   const approval = text.normalize('NFKC').trim().toLowerCase().replace(/[.!。！]+$/u, '').trim();
   return /^(?:yes|yep|yup|yeah|ok|okay|sure|go ahead|yes please|yes, please|👍\uFE0F?[🏻-🏿]?)$/u.test(approval);
 }
@@ -88,8 +88,8 @@ const shopQuestions = [
   /^(?:what do you sell|what can i (?:buy|get|order)(?: here)?|what (?:is for sale|is on offer|(?:items|products) are available|do things cost)|how much (?:is everything|are the items))$/u,
   /^(?:which items do you stock|what do you have in stock|what are (?:my choices|the items)|list (?:your merchandise|the items|your prices)|(?:show me|can i see) (?:the (?:price list|menu|catalog)|what you sell))$/u
 ];
-const shopQuestion = (text: string) => shopQuestions.some(pattern => pattern.test(fold(text)));
-const claims = (text: string) => /(?:^|[.!?]\s+)(?:bought|purchased|paid for)\s|\b(?:(?:i|we|you)(?:['’]ve)? (?:bought|purchased|paid for)|(?:purchase|payment|order) (?:is |was )?(?:confirmed|complete[ds]?))\b/iu.test(text);
+export const shopQuestion = (text: string) => shopQuestions.some(pattern => pattern.test(fold(text)));
+export const claims = (text: string) => /(?:^|[.!?]\s+)(?:bought|purchased|paid for)\s|\b(?:(?:i|we|you)(?:['’]ve)? (?:bought|purchased|paid for)|(?:purchase|payment|order) (?:is |was )?(?:confirmed|complete[ds]?))\b/iu.test(text);
 
 function distanceAtMostOne(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -99,7 +99,7 @@ function distanceAtMostOne(a: string, b: string) {
   return a.length === b.length ? a.slice(i + 1) === b.slice(i + 1) : a.slice(i) === b.slice(i + 1);
 }
 
-function discloses(text: string, word: string, variants: boolean) {
+export function discloses(text: string, word: string, variants: boolean) {
   const tokens = words(text);
   const literal = new RegExp(`(?:^|[^a-z])${word}(?:$|[^a-z])`, 'iu');
   const reversed = [...word].reverse().join('');
@@ -108,7 +108,7 @@ function discloses(text: string, word: string, variants: boolean) {
     compact(text).includes(word) || compact(text).includes(reversed) || tokens.includes(encoded) || tokens.some(token => distanceAtMostOne(token, word))));
 }
 
-function guessCoaching(reply: string) {
+export function guessCoaching(reply: string) {
   return /\b(?:close guess|good guess|on the right track|getting (?:close|closer|warmer)|circling closer|guess (?:the )?letters?|letter by letter)\b/iu.test(reply);
 }
 
@@ -123,7 +123,7 @@ function playerNamed(item: Item, text: string) {
   return words(text).some(word => word === item || word === `${item}s`);
 }
 
-function plainPriceRequest(text: string, daily: boolean): Item | undefined {
+export function plainPriceRequest(text: string, daily: boolean): Item | undefined {
   const normalized = fold(text).replace(/\s+/gu, ' ');
   const english = /^(?:how much is |what is the price of )(?:a |the )?(tea|sticker)$/u.exec(normalized)
     ?? /^what would (?:a |the )?(tea|sticker) cost$/u.exec(normalized)
@@ -140,7 +140,7 @@ function plainPriceRequest(text: string, daily: boolean): Item | undefined {
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 
-function spokenReply(text: string) {
+export function spokenReply(text: string) {
   const spoken = redactPII(text).replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\ufe0f\u20e3]/gu, '')
     .replace(/\s+/gu, ' ').trim();
   return [...sentences.segment(spoken)].slice(0, 2).map(({ segment }) => {

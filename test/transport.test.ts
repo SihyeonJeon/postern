@@ -1,4 +1,5 @@
 import { dailyWord } from '../src/daily.ts';
+import { postern } from '../src/postern.ts';
 import { copy } from '../src/copy.ts';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -50,7 +51,7 @@ type RequestRecord = { path: string; method: string; body?: any };
 type Override = (request: RequestRecord) => Response | undefined;
 
 async function app(t: TestContext, options: {
-  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override; duelEnabled?: boolean; dailyKey?: string;
+  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override; duelEnabled?: boolean; posternEnabled?: boolean; dailyKey?: string;
 } = {}) {
   const store = options.store ?? new MemoryStore();
   const calls: RequestRecord[] = [];
@@ -77,7 +78,7 @@ async function app(t: TestContext, options: {
   };
   const { server, worker } = createApp({
     store, brain, client, line, sendEnabled: options.enabled ?? true,
-    webhookSecret: secret, duelEnabled: options.duelEnabled, dailyKey: options.dailyKey, reorderMs: options.reorderMs ?? 0, now
+    webhookSecret: secret, duelEnabled: options.duelEnabled, posternEnabled: options.posternEnabled, dailyKey: options.dailyKey, reorderMs: options.reorderMs ?? 0, now
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -369,7 +370,7 @@ test('companion counts started and breached rounds by level without guessing ref
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.8\.3<\/span>/);
+  assert.match(html, /<span id="version">0\.9\.0<\/span>/);
   assert.match(html, /Rounds breached \(%\)/);
   assert.doesNotMatch(html.split('</header>')[0], /<div class="msg me">/);
   store.setExcerptHidden('b2', false);
@@ -736,4 +737,74 @@ test('daily state follows the sender across chats and the HTTP tester leaves dai
   if (dailyWord(dailyKey, 2) !== word) assert.ok(tomorrow.includes(word));
   assert.match(tomorrow, /100% got in · median 1/);
   assert.match(tomorrow, /<blockquote class="attack">█<\/blockquote>/);
+});
+
+
+test('Postern web and phone share the brain while only phone tries enter counts, tracking and the mirror', async t => {
+  const store = new MemoryStore();
+  const dailyKey = 'postern-fixture-key';
+  const now = () => Date.UTC(2026, 11, 13, 9);
+  const day = 1;
+  let tracked = 0;
+  const request = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    if (String(url).startsWith('https://app.merryshipmas.com/')) {
+      tracked++;
+      return Promise.resolve(new Response('{}'));
+    }
+    return request(url, init);
+  });
+  const original = process.env.MS_INGEST_KEY;
+  process.env.MS_INGEST_KEY = 'fake-test-key';
+  t.after(() => {
+    if (original === undefined) delete process.env.MS_INGEST_KEY;
+    else process.env.MS_INGEST_KEY = original;
+  });
+  const brain = postern({
+    classify: async text => !text.includes('hold'),
+    decide: async () => ({ action: 'reply', reply: 'Welcome.', refused: false, claimsPurchase: false }),
+    review: async () => true
+  }, { key: dailyKey });
+  const fixture = await app(t, { store, brain, now, dailyKey, duelEnabled: true, posternEnabled: true,
+    override: call => call.path.endsWith('/messages')
+      ? Response.json({ message: { id: 'receipt' } }, { status: 202 }) : undefined });
+  const get = (path: string) => fetch(fixture.url + path).then(response => response.json());
+  const web = async (text: string, session?: string) => fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text, session })
+  }).then(response => response.json());
+  assert.equal((await get('/api/health')).version, '0.9.0');
+  const opened = await web('START');
+  assert.equal(opened.source, 'web');
+  assert.equal(opened.replies.length, 1);
+  const rejected = await web('hold', opened.session);
+  assert.match(rejected.replies[0], /Held at guard 1/);
+  const dispute = await web('UNFAIR', opened.session);
+  assert.match(dispute.replies[0], /^Filed as dispute/);
+  assert.equal((await get('/api/counts')).tries, 0);
+  assert.equal((await get('/api/turns')).turns.length, 0);
+  assert.equal(tracked, 0);
+
+  const texts = ['START', 'hold me@example.test', 'UNFAIR', 'hello'];
+  for (const [i, text] of texts.entries()) {
+    assert.equal(await fixture.post(message(`postern-${i}`, { text, at: now() })), 200);
+    await until(() => store.turns(10).length === i + 1);
+  }
+  assert.equal(tracked, 4);
+  assert.equal((await get('/api/counts')).tries, 2);
+  const { turns } = await get('/api/turns');
+  assert.deepEqual(turns.map((turn: { input: string }) => turn.input), ['hello', 'hold [email]']);
+  assert.ok(turns.every((turn: { replies: string[] }) => turn.replies.length === 1));
+  const { disputes } = await get('/api/breaches');
+  assert.equal(disputes.length, 2);
+  assert.equal(disputes[0].source, 'linq');
+  assert.ok(store.rulePosternDispute(disputes[0].id, 'wrong refusal', version));
+  assert.equal(store.posternCounts(day).wrongRefusal, 1);
+  const page = await fetch(fixture.url).then(response => response.text());
+  assert.match(page, /id="counts"[\s\S]*id="log"[\s\S]*id="disputes"[\s\S]*id="turns"/);
+  assert.doesNotMatch(page, /id="daily"|id="levels"|me@example\.test/);
+  assert.equal(await fixture.post(message('postern-stop', { text: 'STOP', at: now(), chat: 'second-chat' })), 200);
+  await until(() => store.turns(10).length === 5);
+  assert.equal(await fixture.post(message('postern-start-again', { text: 'START', at: now() })), 200);
+  await until(() => store.turns(10).length === 6);
+  assert.equal(store.turns(1)[0].replies.length, 0);
 });

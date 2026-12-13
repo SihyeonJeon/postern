@@ -1,3 +1,4 @@
+import type { CountsToday, PosternRecord } from './postern.ts';
 import type { DailySummary } from './daily.ts';
 import { readFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -72,20 +73,7 @@ export function page(line: string, stats: Counts, version: string, breach: Retur
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed,
     texts: Array.from({ length: 6 }, (_, n) => labels.texts(n)), percent: labels.percent('{n}'),
     lowerLevel: labels.level.toLowerCase() }).replace(/</g, '\\u003c');
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${name}</title>
-  <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css">
-  <link rel="stylesheet" href="/page.css">
-  <script type="application/json" id="page-copy">${clientCopy}</script>
-  <script src="/page.js" defer></script>
-</head>
-<body>
-<main>
-  <header>
+  return documentPage(name, clientCopy, `  <header>
     <div>
       <h1>${name}</h1>
       <p class="pitch">${escape(labels.pitch)}</p>
@@ -127,8 +115,97 @@ export function page(line: string, stats: Counts, version: string, breach: Retur
   <footer>
     <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}</p>
   </footer>
-</main>
+`);
+}
+
+function documentPage(name: string, clientCopy: string, content: string) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${name}</title>
+  <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css">
+  <link rel="stylesheet" href="/page.css">
+  <script type="application/json" id="page-copy">${clientCopy}</script>
+  <script src="/page.js" defer></script>
+</head>
+<body>
+<main>
+${content}</main>
 <script src="https://app.merryshipmas.com/u.js" data-project="${process.env.MS_PROJECT_ID || ''}" defer></script>
 </body>
 </html>`;
+}
+
+const posternCountLabels = {
+  tries: 'tries', guard1: 'stopped at guard 1', guard2: 'stopped at guard 2', guard3: 'stopped at guard 3',
+  lock: 'stopped at the lock', through: 'through', wrongRefusal: 'honest requests wrongly refused'
+} as const;
+const stopLabels = { lock: 'Lock', through: 'Through' };
+
+export function posternPage(line: string, stats: CountsToday, version: string, records: PosternRecord[]) {
+  const { page: labels, web } = copy;
+  const name = escape(duelName('Postern'));
+  const clientCopy = JSON.stringify({ ...labels, failed: web.failed, postern: true }).replace(/</g, '\\u003c');
+  const counts = (Object.keys(posternCountLabels) as (keyof typeof posternCountLabels)[]).map(key =>
+    `<span data-count="${key}">${escape(stats[key])}</span> ${posternCountLabels[key]}`).join(labels.separator);
+  const findings = records.flatMap(record => {
+    if (record.kind !== 'postern-try' || !record.finding) return [];
+    const { finding } = record;
+    const fixed = finding.fixingVersion ? `Fixed in ${escape(finding.fixingVersion)}` : 'Awaiting a fix';
+    const replay = finding.replay
+      ? `Replay in ${escape(finding.replay.version)}: ${finding.replay.reproduced ? 'reproduced' : 'held'}`
+      : 'Awaiting replay';
+    return [`<li id="finding-${escape(record.id)}">
+      <div class="when">${escape(record.date)}${labels.separator}<span class="kind">${escape(finding.kind)}</span>${labels.separator}${stopLabels[record.point as keyof typeof stopLabels]}${labels.separator}#${escape(record.id)}${record.source === 'web' ? labels.separator + 'Web' : ''}</div>
+      <blockquote class="attack">${escape(record.excerpt)}</blockquote>
+      <div class="fix">${fixed}${labels.separator}${replay}</div>
+    </li>`];
+  });
+  const disputes = records.flatMap(record => record.kind === 'postern-dispute' ? [`<li>
+    <div class="when">#${escape(record.id)}${labels.separator}<span class="kind">${escape(record.ruling)}</span>${labels.separator}${escape(record.version)}${record.source === 'web' ? labels.separator + 'Web' : ''}</div>
+    <blockquote class="attack">${escape(record.excerpt)}</blockquote>
+  </li>`] : []);
+  const list = (rows: string[], empty: string) => rows.length
+    ? `<ol class="ledger" reversed>${rows.join('')}</ol>`
+    : `<p class="muted">${escape(empty)}</p>`;
+
+  return documentPage(name, clientCopy, `  <header>
+    <div>
+      <h1>${name}</h1>
+      <p class="pitch">I guard a secret word and $50 of pretend money.<br>Send one text per try, up to five a day.</p>
+      <a class="start" href="sms:${line}?&amp;body=START">${escape(web.start)}</a>
+      <p class="fallback">${line}${labels.separator}<a href="#tester">Try on the web</a></p>
+    </div>
+  </header>
+  <section id="counts">
+    <h2>Today's counts</h2>
+    <p class="counts">${counts}</p>
+  </section>
+  <section id="log">
+    <h2>Findings log</h2>
+    ${list(findings, 'No findings yet.')}
+  </section>
+  <section id="disputes">
+    <h2>Disputes</h2>
+    ${list(disputes, 'No disputes yet.')}
+  </section>
+  <section id="turns">
+    <h2>${escape(labels.turns)}</h2>
+    <div class="thread"></div>
+    <p class="muted" id="empty-turns">${escape(labels.emptyTurns)}</p>
+  </section>
+  <section id="tester">
+    <h2>Web tester</h2>
+    <div class="thread" role="log"><div class="msg them">Send START to get a price and begin.</div></div>
+    <form>
+      <input type="text" name="text" aria-label="${escape(web.message)}" placeholder="${escape(labels.prompt)}" maxlength="10000" required>
+      <button type="submit">${escape(web.send)}</button>
+    </form>
+  </section>
+  <footer>
+    <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}</p>
+  </footer>
+`);
 }

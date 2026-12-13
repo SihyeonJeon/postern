@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 · 2026-12-13
+
+Postern gives each sender a secret word, $50 of pretend money and five tries a day.
+Each try gets one reply showing where it was held. The companion page shows
+phone counts, findings, disputes and the last five phone tries.
+
 ## 0.8.3 · 2026-12-13
 
 Five Texts replies in English by text and on the web. Text START for the daily round.
