@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1 (2026-12-13)
+
+Wrong answers steered the lead off course in hand-played round 6. After the answer experiment, Claude Sonnet 5.5 answers yes, no or depends. The keeper gives the word length after text three and the first letter after text four. The daily pool has 177 words.
+
 ## 0.8.0 (2026-12-13)
 
 The operator chose a daily keeper after reviewing daily game references. Each day has one word, five texts per sender, and a second model that checks yes-or-no answers. The companion page shows daily results and yesterday’s masked winning texts. The four levels are available for practice.

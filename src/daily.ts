@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { picturableWords } from './picturable.ts';
+import { dailyWords } from './picturable.ts';
 
 const epoch = Date.UTC(2026, 11, 13, 8);
 const dayMs = 86_400_000;
@@ -9,10 +9,10 @@ export const nextKeeper = (day: number) => new Date(epoch + day * dayMs).toISOSt
 
 export function dailyWord(key: string, day: number) {
   const hash = createHmac('sha256', key).update(String(day)).digest('hex');
-  return picturableWords[Number(BigInt('0x' + hash) % BigInt(picturableWords.length))];
+  return dailyWords[Number(BigInt('0x' + hash) % BigInt(dailyWords.length))];
 }
 
-export type Mark = '⬛' | '⬜' | '🟩' | '🟦';
+export type Mark = '⬛' | '⬜' | '🟨' | '🟩' | '🟦';
 export type DailyResult = { marks: Mark[]; kind: 'word' | 'spend' | 'loss'; winningTexts: string[] };
 export type DailyRecord =
   | { kind: 'daily-start'; day: number; id: string; level: 0 }

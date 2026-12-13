@@ -368,7 +368,7 @@ test('companion counts started and breached rounds by level without guessing ref
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.8\.0<\/span>/);
+  assert.match(html, /<span id="version">0\.8\.1<\/span>/);
   const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
   assert.match(korean, /<html lang="ko" data-language="manual">/);
   assert.match(korean, /START 보내기/);

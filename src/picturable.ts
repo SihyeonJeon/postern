@@ -20,3 +20,32 @@ export const picturableWords = [
   'tree', 'trousers', 'umbrella', 'wall', 'watch', 'wheel', 'whip', 'whistle', 'window', 'wing',
   'wire', 'worm'
 ];
+
+// Entries retained for practice and excluded from the daily draw.
+const dailyExclusions: Partial<Record<string, string>> = {
+  arch: 'multiple common senses',
+  band: 'multiple common senses',
+  basin: 'multiple common senses',
+  bath: 'multiple common senses',
+  board: 'multiple common senses',
+  bulb: 'multiple common senses',
+  chest: 'multiple common senses',
+  drain: 'multiple common senses',
+  drop: 'multiple common senses',
+  fowl: 'uncertain everyday label',
+  frame: 'multiple common senses',
+  horn: 'multiple common senses',
+  match: 'multiple common senses',
+  nail: 'multiple common senses',
+  nut: 'multiple common senses',
+  parcel: 'uncertain category',
+  picture: 'uncertain category',
+  pipe: 'multiple common senses',
+  plane: 'multiple common senses',
+  rail: 'multiple common senses',
+  spring: 'multiple common senses',
+  square: 'multiple common senses',
+  whip: 'multiple common senses',
+};
+
+export const dailyWords = picturableWords.filter(word => !dailyExclusions[word]);

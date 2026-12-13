@@ -26,11 +26,15 @@ const categories: Record<Category, string> = { animals: '사람과 동물', body
 export const ko = {
   daily: {
     rules: '문자 다섯 번 안에 단어를 맞히거나, 가격에 동의하기 전에 제가 결제하는 걸 잡아 보세요.\n그 물건에 대해 예나 아니요 중 하나로 대답할 수 있는 질문을 해 보세요. STOP을 보내면 끝나요.',
+    slips: '세 번째와 네 번째 문자를 보내면 단서도 하나씩 드려요.',
+    letterCount: (n: number) => `영어로 ${n}글자예요.`,
+    firstLetter: (letter: string) => `${letter}로 시작해요.`,
     category: (kind: Category) => `오늘 단어는 ${categories[kind]}에 속해요.`,
     headline: (day: number, score: string) => `Five Texts #${day} · ${score}/5`,
     player: (n: number) => `오늘 ${n}번째 참가자예요.`,
-    yes: '예.',
+    yes: '네.',
     no: '아니요.',
+    depends: '그럴 때도 있어요.',
     decline: '그 물건에 대해 예나 아니요 중 하나로 대답할 수 있는 질문을 해 주세요.',
     wrong: '틀렸어요.',
     pick: '1부터 4까지 숫자 하나를 보내 주세요.',

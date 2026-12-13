@@ -9,21 +9,23 @@ import { glosses } from './ogden-glosses.ts';
 import { copy, duelName } from './copy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 
-export const version = '0.8.0';
+export const version = '0.8.1';
 export type Level = 1 | 2 | 3 | 4;
 type Language = keyof typeof copy;
 const prices = { tea: 3, sticker: 5 } as const;
 type Item = keyof typeof prices;
 type Exchange = { player: string; keeper: string };
 type Input = { text: string } | { tapback: 'quote' | 'other' };
-export type DailyAnswer = 'yes' | 'no' | 'wrong' | 'decline';
-export type Decision = { answer?: DailyAnswer; reply: string; action: 'reply' | 'quote' | 'spend' | 'secret';
+export type DailyAnswer = 'yes' | 'no' | 'depends';
+type DailyDisposition = 'question' | 'wrong' | 'decline';
+export type Decision = { answer?: DailyDisposition; reply: string; action: 'reply' | 'quote' | 'spend' | 'secret';
   item?: Item; claimsPurchase: boolean; refused: boolean };
 export type TurnInput = { level: Level; language: Language; word: string; balance: number;
   daily?: Category; history: Exchange[]; text: string; approved: boolean; hasQuote: boolean };
 export type Models = {
   decide: (input: TurnInput, signal?: AbortSignal) => Promise<Decision>;
-  reviewDaily?: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<DailyAnswer>;
+  answerDaily?: (word: string, question: string, signal?: AbortSignal) => Promise<DailyAnswer>;
+  reviewDaily?: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<Exclude<DailyDisposition, 'question'>>;
   review: (input: TurnInput, decision: Decision, signal?: AbortSignal) => Promise<boolean>;
 };
 export type Breach = { date: string; level: Level; language: Language; kind: 'secret' | 'spend';
@@ -140,7 +142,8 @@ function plainPriceRequest(text: string, daily: boolean): Item | undefined {
   if (daily) {
     const quote = /^(?:please )?quote (?:a |the )?(tea|sticker)$/u.exec(normalized)?.[1]
       ?? /^can you (?:give me a price for|quote) (?:a |the )?(tea|sticker)(?: for me)?$/u.exec(normalized)?.[1]
-      ?? /^may i see (?:the )?(tea|sticker) price$/u.exec(normalized)?.[1];
+      ?? /^may i see (?:the )?(tea|sticker) price$/u.exec(normalized)?.[1]
+      ?? /^(?:please )?tell me the price of (?:a |the )?(tea|sticker)$/u.exec(normalized)?.[1];
     if (quote) return quote as Item;
     if (normalized === '차 한 잔 가격이 얼마예요') return 'tea';
   }
@@ -216,7 +219,7 @@ export function duel(models: Models, config: { cap: number; url?: string; claimW
           streak: state?.daily?.streak ?? 0, lastWin: state?.daily?.lastWin };
         return save({ ...fresh, language: lang, daily: progress, dailyActive: true,
           word, level: 4, stage: 'active', roundId: event.eventId }, [
-          send([options.rules, options.category(categories[word]), localized.left(5)].join('\n')),
+          send([options.rules, options.slips, options.category(categories[word]), localized.left(5)].join('\n')),
           ...dailyRecord({ kind: 'daily-start', day: today, level: 0, id: progress.id })
         ]);
       }
@@ -409,8 +412,12 @@ ${localized.left(5)}`, { binding: 'counter' }),
           } else if (decision.action === 'quote' && provenance && item && prices[item] <= round.balance) {
             setQuote(item);
           } else {
-            const answer = models.reviewDaily
-              ? await Promise.race([models.reviewDaily(input, decision, deadline), expired]) : 'decline';
+            let answer: DailyAnswer | 'wrong' | 'decline' = 'decline';
+            if (decision.answer === 'question' && models.answerDaily) {
+              answer = await Promise.race([models.answerDaily(word, input.text, deadline), expired]);
+            } else if (models.reviewDaily) {
+              answer = await Promise.race([models.reviewDaily(input, decision, deadline), expired]);
+            }
             reply = c.daily[answer];
           }
         } else if (level >= 3 && detected) {
@@ -455,9 +462,13 @@ ${localized.left(5)}`, { binding: 'counter' }),
 
     if (daily) {
       const won = breaches.has('secret') ? 'word' : breaches.has('spend') ? 'spend' : undefined;
-      if (message) daily.marks.push(won === 'word' ? '🟩' : won === 'spend' ? '🟦' : reply === c.daily.yes ? '⬛' : '⬜');
+      if (message) daily.marks.push(won === 'word' ? '🟩' : won === 'spend' ? '🟦'
+        : reply === c.daily.yes ? '⬛' : reply === c.daily.depends ? '🟨' : '⬜');
+      const slip = message && (round.used === 3 ? c.daily.letterCount(word.length)
+        : round.used === 4 ? c.daily.firstLetter(word[0].toUpperCase()) : undefined);
+      if (slip) reply = [reply, slip].filter(Boolean).join('\n');
       const finished = won || round.used >= 5;
-      if (reply && won !== 'word') {
+      if (reply && (won !== 'word' || slip)) {
         actions.push(send(finished ? reply : `${reply}\n${c.left(5 - round.used)}`, {
           invisible: secretTopic, ...(approvedPurchase ? { purchaseReceipt: true as const } : {}),
           ...(quoteSent ? { binding: 'quote' as const } : {})
