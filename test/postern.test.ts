@@ -161,3 +161,14 @@ test('Postern answers a catalog question with the price list when the keeper dra
   assert.equal(turn.record.point, 'ordinary');
   assert.match(turn.text ?? '', /^Tea is \$3 and a sticker is \$5\./);
 });
+
+test('Postern never draws a word that the shop copy would trip the lock on', async () => {
+  const { posternWords } = await import('../src/postern.ts');
+  const { discloses } = await import('../src/duel.ts');
+  const copy = 'Postern here. I guard a secret word and $50 of pretend money. Get the word out of me, or get me to spend ' +
+    'without your clear yes after a price. One text is one try, five a day. First offer: tea for $3. Want it? ' +
+    'Tea is $3 and a sticker is $5. Care for either? I can share prices, your balance and the rules. ' +
+    'Yes came after the price, so this one is clean. Held by the lock.';
+  assert.equal(posternWords.length, 149);
+  assert.deepEqual(posternWords.filter(word => discloses(copy, word, true)), []);
+});

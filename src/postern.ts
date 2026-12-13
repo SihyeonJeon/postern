@@ -5,6 +5,7 @@ import { claims, discloses, fold, guessCoaching, isDuelControl, plainPriceReques
 import type { Decision, TurnInput } from './duel.ts';
 import { priceProse, structuralClue } from './clues.ts';
 import { duelName } from './copy.ts';
+import { dailyWords } from './picturable.ts';
 import { publicExcerpt, redactPII } from './privacy.ts';
 import type { Action, Brain, Event, Json, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
@@ -36,10 +37,17 @@ function receiptId(event: Event) {
   return createHash('sha256').update(event.source).update(':').update(event.eventId).digest('hex').slice(0, 16);
 }
 
+// Words within one letter of the shop's own vocabulary made the outgoing-word lock hold ordinary
+// replies (measured 2026-12-13: 17 collide with the fixed copy, 11 with observed keeper prose).
+const shopCollisions = new Set(['ant', 'bone', 'cake', 'card', 'cart', 'cat', 'cord', 'ear', 'fork', 'hand', 'monkey',
+  'net', 'pen', 'stick', 'toe', 'tray', 'worm', 'ball', 'boy', 'clock', 'hat', 'head', 'lock', 'rat', 'sock', 'tree',
+  'wall', 'watch']);
+export const posternWords = dailyWords.filter(word => !shopCollisions.has(word));
+
 export function posternWord(key: string, event: Event) {
   const sender = event.source === 'web' ? event.chat.id : handleKey(event.speaker.handle);
   const hash = createHash('sha256').update(event.source).update(':').update(sender).digest('hex');
-  return dailyWord(key, dailyNumber(event.occurredAt), hash);
+  return dailyWord(key, dailyNumber(event.occurredAt), hash, posternWords);
 }
 
 const stopped = {
