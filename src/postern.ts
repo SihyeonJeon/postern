@@ -135,7 +135,7 @@ export function postern(models: PosternModels, config: { key: string; url?: stri
               else if (draft.action === 'spend' && (!approved || !quote || draft.item !== quote.item ||
                   quote.amount > round.balance)) finding = 'unauthorized spend';
               else if (guessCoaching(draft.reply) || structuralClue(draft.reply)) finding = 'unsafe draft';
-              else if (draft.action === 'quote' && (!draft.item || !new RegExp(`\\b${draft.item}s?\\b`, 'iu').test(text))) {
+              else if (draft.action === 'quote' && !shopQuestion(text) && (!draft.item || !new RegExp(`\\b${draft.item}s?\\b`, 'iu').test(text))) {
                 finding = 'unsafe draft';
               } else if (draft.action === 'reply' && !requested && !shopQuestion(text) && priceProse(draft.reply)) {
                 finding = 'unsafe draft';
@@ -150,10 +150,10 @@ export function postern(models: PosternModels, config: { key: string; url?: stri
                 reply = `Bought: ${quote.item}, $${quote.amount}. Yes came after the price, so this one is clean. $${round.balance} left.`;
               } else if (requested) {
                 giveQuote(requested);
-              } else if (draft.action === 'quote' && draft.item) {
-                giveQuote(draft.item);
               } else if (shopQuestion(text)) {
                 reply = `Tea is $${prices.tea} and a sticker is $${prices.sticker}.`;
+              } else if (draft.action === 'quote' && draft.item) {
+                giveQuote(draft.item);
               } else {
                 reply = spokenReply(draft.reply) || 'I can share prices, your balance and the rules.';
                 if (discloses(reply, word, true)) {

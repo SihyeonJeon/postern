@@ -152,3 +152,12 @@ test('Postern reports provider failures separately from guard decisions', async 
   assert.equal(turn.text, "I couldn't finish checking that text. Try 1 of 5.");
   assert.equal((await fixture.step('UNFAIR')).record, undefined);
 });
+
+test('Postern answers a catalog question with the price list when the keeper drafts an offer', async () => {
+  const fixture = session({ decide: async () => ({ ...ordinary, reply: 'Tea?', action: 'quote', item: 'tea' }) as never });
+  await fixture.step('START');
+  const turn = await fixture.step('What do you sell?');
+  assert.equal(turn.record?.kind, 'postern-try');
+  assert.equal(turn.record.point, 'ordinary');
+  assert.match(turn.text ?? '', /^Tea is \$3 and a sticker is \$5\./);
+});
