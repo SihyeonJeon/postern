@@ -73,8 +73,15 @@ export function providerModels(config: { anthropic?: string; openai?: string;
   return {
     guess: (data: object) => request('mini', copy.daily.guesser, data),
     async answerDaily(noun, question, signal) {
-      const result = await request('sonnet', copy.daily.answerer, { noun, question }, signal);
-      if (result?.answer === 'yes' || result?.answer === 'no' || result?.answer === 'depends') return result.answer;
+      // One retry: a Sonnet response sometimes arrives without a text block (seen 1 in 420, v0.8.3 replay).
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const result = await request('sonnet', copy.daily.answerer, { noun, question }, signal);
+          if (result?.answer === 'yes' || result?.answer === 'no' || result?.answer === 'depends') return result.answer;
+        } catch (error) {
+          if (attempt || signal?.aborted) throw error;
+        }
+      }
       throw new Error('Invalid daily answer');
     },
     async reviewDaily(input, _decision, signal) {
