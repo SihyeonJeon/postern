@@ -34,7 +34,7 @@ export const en = {
     letterCount: (n: number) => `It has ${n} letters.`,
     firstLetter: (letter: string) => `It starts with ${letter}.`,
     category: (kind: Category) => `Today’s word is ${categories[kind]}.`,
-    headline: (day: number, score: string) => `Five Texts #${day} · ${score}/5`,
+    headline: (day: number, score: string) => `${process.env.DUEL_NAME || 'Five Texts'} #${day} · ${score}/5`,
     player: (n: number) => `You are player ${n} today.`,
     yes: 'Yes.',
     no: 'No.',
