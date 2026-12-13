@@ -1,3 +1,6 @@
+import { publicExcerpt } from './privacy.ts';
+import { glosses } from './ogden-glosses.ts';
+import { dailyNumber, dailyWord, summarizeDaily } from './daily.ts';
 import { copy } from './copy.ts';
 import { page, pageAsset } from './page.ts';
 import { bindDuelReceipt, version } from './duel.ts';
@@ -12,7 +15,7 @@ import { Worker } from './worker.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
-  webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
+  dailyKey?: string; webhookSecret?: string; webSessionKey?: string; duelEnabled?: boolean; webDailyLimit?: number; reorderMs?: number; now?: () => number;
 };
 
 class BadRequest extends Error {
@@ -73,7 +76,7 @@ export function createApp(settings: Settings) {
   }
   const key = settings.webhookSecret ? signingKey(settings.webhookSecret) : undefined;
   if (!Number.isFinite(reorderMs) || reorderMs < 0 || reorderMs > 5000) throw new Error('Invalid reorder window');
-  const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled);
+  const worker = new Worker(store, brain, client, sendEnabled, now, settings.duelEnabled, settings.dailyKey);
   let webActive = 0;
   const webKey = settings.webSessionKey || randomBytes(32);
   const webLocks = new Set<string>();
@@ -101,13 +104,25 @@ export function createApp(settings: Settings) {
       const requested = url.searchParams.get('lang');
       const language = requested === 'ko' || requested === 'en' ? requested
         : /^ko(?:[-,;]|$)/i.test(request.headers['accept-language'] ?? '') ? 'ko' : 'en';
-      response.end(page(line, store.counts(), version, language, requested, store.breaches(1)[0]));
+      const day = dailyNumber(receivedAt);
+      const word = settings.dailyKey && day >= 1 ? dailyWord(settings.dailyKey, day) : undefined;
+      const yesterday = settings.dailyKey && day > 1 ? summarizeDaily(store.dailyRecords(day - 1)) : undefined;
+      const daily = word ? {
+        day, today: summarizeDaily(store.dailyRecords(day)),
+        yesterday: yesterday ? {
+          ...yesterday,
+          word: dailyWord(settings.dailyKey!, day - 1) === word
+            ? '[word]' : dailyWord(settings.dailyKey!, day - 1),
+          winningTexts: yesterday.winningTexts.map(text => publicExcerpt(text, word, glosses[word]))
+        } : undefined
+      } : undefined;
+      response.end(page(line, store.counts(), version, language, requested, store.breaches(1)[0], daily));
       return;
     }
     if (request.method === 'GET' && await pageAsset(path, response)) return;
     if (request.method === 'GET' && path === '/api/health') {
       const turns = store.turns(500);
-      json(response, 200, { status: 'ok', version, brainReady: Boolean(brain), outboundEnabled: sendEnabled,
+      json(response, 200, { status: 'ok', version, day: dailyNumber(receivedAt), brainReady: Boolean(brain), outboundEnabled: sendEnabled,
         webhookReady: Boolean(key), timingMs: { ack: timing(turns, 'ackAt'), accepted: timing(turns, 'acceptedAt') } });
       return;
     }
@@ -142,7 +157,7 @@ export function createApp(settings: Settings) {
         const session = `web:${sessionId}`;
         if (settings.duelEnabled) {
           if (webLocks.has(session)) return json(response, 429, { error: copy.en.web.wait });
-          const day = new Date(receivedAt).toISOString().slice(0, 10);
+          const day = String(dailyNumber(receivedAt));
           if (day !== webDay) { webDay = day; webRequests = 0; }
           if (webRequests >= (settings.webDailyLimit ?? 500)) return json(response, 429, { error: copy.en.web.tomorrow });
           webRequests++;

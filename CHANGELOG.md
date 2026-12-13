@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 (2026-12-13)
+
+The operator chose a daily keeper after reviewing daily game references. Each day has one word, five texts per sender, and a second model that checks yes-or-no answers. The companion page shows daily results and yesterday’s masked winning texts. The four levels are available for practice.
+
 ## 0.7.0 (2026-12-13)
 
 The lead’s first-time-player round on 0.6.1 exposed blocked tutorial catches, unclear shop prices, and approvals that lost their quote. The duel now welcomes first texts, shows the shop prices, keeps quotes pending, and lets the level 2 keeper judge word requests. Plain sticker requests at level 4 receive a price, length clues name the two parts, and repeated clue and reviewer refusals rotate.

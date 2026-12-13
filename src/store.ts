@@ -1,3 +1,4 @@
+import type { DailyRecord } from './daily.ts';
 import { randomInt } from 'node:crypto';
 import { version } from './duel.ts';
 import type { Breach, DuelRecord, Level } from './duel.ts';
@@ -21,6 +22,7 @@ export type Job = {
   purchaseReceiptWritten?: true;
   plan?: OutboundAction[];
   records?: DuelRecord[];
+  duelStateId?: string;
   nextState?: ChatState;
   cursor: number;
   attempts: number;
@@ -58,6 +60,7 @@ export interface Store {
   block(pairs: string[], until: number): void;
   close(): void;
   counts(): Counts;
+  dailyRecords(day: number): DailyRecord[];
   breachCount(level: Level): number;
   breaches(limit: number): (Breach & { excerptHidden?: true })[];
   webTurn(id: string, state: Json, records?: DuelRecord[]): void;
@@ -87,6 +90,8 @@ export class SQLiteStore implements Store {
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, level INTEGER NOT NULL, value TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS duel_records_kind_level ON duel_records(kind, level);
+      CREATE INDEX IF NOT EXISTS duel_daily_day ON duel_records(json_extract(value, '$.day'))
+        WHERE kind IN ('daily-start', 'daily-finish');
       CREATE TABLE IF NOT EXISTS duel_win_ranks (
         level INTEGER NOT NULL, round TEXT NOT NULL, ordinal INTEGER NOT NULL,
         PRIMARY KEY (level, round), UNIQUE (level, ordinal)
@@ -169,6 +174,11 @@ export class SQLiteStore implements Store {
     this.transaction(() => {
       this.writeRecords(job.records ?? []);
       if (job.nextState) {
+        if (job.duelStateId) {
+          this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
+            .run(job.duelStateId, JSON.stringify({ ...job.nextState, started: [], revisions: {} }));
+          job.nextState.value = null;
+        }
         this.db.prepare('INSERT INTO chats VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value')
           .run(job.event.chat.id, JSON.stringify(job.nextState));
       }
@@ -251,6 +261,12 @@ export class SQLiteStore implements Store {
       this.db.prepare('INSERT INTO duel_words VALUES (?, ?, ?)').run(sender, event, word);
       return word;
     });
+  }
+
+  dailyRecords(day: number): DailyRecord[] {
+    return this.db.prepare(`SELECT value FROM duel_records
+      WHERE kind IN ('daily-start', 'daily-finish') AND json_extract(value, '$.day') = ? ORDER BY rowid`)
+      .all(day).map(row => JSON.parse(String(row.value)));
   }
 
   counts(): Counts {

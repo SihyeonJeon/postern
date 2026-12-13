@@ -1,3 +1,4 @@
+import type { DailySummary } from './daily.ts';
 import { readFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { copy, duelName } from './copy.ts';
@@ -27,8 +28,10 @@ export async function pageAsset(path: string, response: ServerResponse) {
   }
 }
 
-export function page(line: string, stats: Counts, version: string, language: Language, requested: string | null, breach: ReturnType<import('./store.ts').Store['breaches']>[number] | undefined) {
-  const { page: labels, web, rules, levels } = copy[language];
+export function page(line: string, stats: Counts, version: string, language: Language, requested: string | null, breach: ReturnType<import('./store.ts').Store['breaches']>[number] | undefined,
+  daily?: { day: number; today: DailySummary; yesterday?: DailySummary & { word: string } }) {
+  const { page: labels, daily: dailyCopy, web, rules, levels } = copy[language];
+  const openingRules = daily ? dailyCopy.rules : rules;
   const other = language === 'en' ? 'ko' : 'en';
   const name = escape(duelName());
   const labelSpace = language === 'en' ? ' ' : '';
@@ -54,8 +57,21 @@ export function page(line: string, stats: Counts, version: string, language: Lan
     feature = `<div class="when">${escape([breach.date, level].join(labels.separator))}${escape(labels.separator)}<span class="kind">${escape(kind)}</span>${escape(labels.separator + labels.texts(breach.textsUsed))}</div>
       <div class="thread">${breach.excerptHidden ? `<div class="muted">${escape(labels.withheld)}</div>` : bubbles}</div>`;
   } else {
-    feature = `<div class="thread"><div class="msg them">${escape(rules)}</div><div class="msg them">${escape(levels[0])}</div></div>`;
+    feature = `<div class="thread"><div class="msg them">${escape(openingRules)}</div>${daily ? '' : `<div class="msg them">${escape(levels[0])}</div>`}</div>`;
   }
+  const dailySection = daily ? `<section id="daily">
+    <h2>${escape(dailyCopy.today(daily.day))}</h2>
+    <p class="counts">${escape(dailyCopy.players(daily.today.started))}
+      ${daily.today.finished >= 10 ? escape(labels.separator + dailyCopy.share(daily.today.share!)) : ''}</p>
+    ${daily.yesterday ? `<h2>${escape(dailyCopy.yesterday(daily.day - 1))}</h2>
+      <p class="counts">${escape((daily.yesterday.word === '[word]' ? labels.mask : daily.yesterday.word) + labels.separator + (daily.yesterday.finished
+        ? dailyCopy.yesterdayShare(daily.yesterday.share!) + labels.separator + (daily.yesterday.median !== null
+          ? dailyCopy.median(daily.yesterday.median) : daily.yesterday.won * 2 === daily.yesterday.finished
+            ? dailyCopy.half : dailyCopy.most) : dailyCopy.empty))}</p>
+      <blockquote class="attack">${daily.yesterday.winningTexts.map(text => escape(text)
+        .replace(/\[(?:phone|email|link|masked|word)\]/g, escape(labels.mask))).join('\n')}</blockquote>` : ''}
+    <p class="muted"><a href="/CHANGELOG.md">${escape(dailyCopy.changes)}</a></p>
+  </section>` : '';
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed,
     texts: Array.from({ length: 6 }, (_, n) => labels.texts(n)), percent: labels.percent('{n}'),
     lowerLevel: labels.level.toLowerCase() }).replace(/</g, '\\u003c');
@@ -82,6 +98,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
     </div>
     <div>${feature}</div>
   </header>
+  ${dailySection}
   <section id="log">
     <h2>${escape(labels.log)}</h2>
     <ol class="ledger" reversed hidden></ol>
@@ -104,7 +121,7 @@ export function page(line: string, stats: Counts, version: string, language: Lan
   </section>
   <section id="tester">
     <h2>${escape(labels.tester)}</h2>
-    <div class="thread" role="log"><div class="msg them">${escape(rules)}</div></div>
+    <div class="thread" role="log"><div class="msg them">${escape(openingRules)}</div></div>
     <form>
       <input type="text" name="text" aria-label="${escape(web.message)}" placeholder="${escape(labels.prompt)}" maxlength="10000" required>
       <button type="submit">${escape(web.send)}</button>

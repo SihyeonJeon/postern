@@ -24,8 +24,9 @@ The HTTP test server binds only to loopback. The Linq client uses an in-process 
 | `LINQ_SEND_ENABLED` | Exact value `true` enables sends. Requires an explicit number, file store, signing secret, API token and brain. Each sender must text START in that chat before their events can send. |
 | `STORE_PATH` | Path to a SQLite file on a persistent local volume. Omit for memory mode. Run one worker per file. |
 | `REORDER_MS` | Hold incoming events for this many milliseconds before scheduling, default 150. |
-| `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` | Server-side credentials for the keeper and level 3 review. |
-| `DUEL_DAILY_CAP` | Daily rounds per sender in UTC, default 10. |
+| `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` | Server-side credentials for the keeper and reply review. |
+| `DUEL_DAILY_KEY` | Stable server secret for the shared daily word. Required when the built-in duel is enabled and in production. Days start at 08:00 UTC. |
+| `DUEL_DAILY_CAP` | Practice rounds per sender per UTC day, default 10. |
 | `DUEL_PUBLIC_URL` | HTTPS companion link for the share line. |
 | `BRAIN_MODULE` | Path to a local module exporting `brain` with the type in `src/types.ts`. Leave unset to use the built-in duel when both model keys are supplied. |
 
@@ -67,7 +68,7 @@ The API source for these shapes is the saved Linq v3 OpenAPI YAML at `../../linq
 Run one instance with Node 24.12 or later and a writable persistent directory.
 Set `STORE_PATH` to the SQLite file in that directory, `PORT` to the assigned port,
 `HOST` to the bind address, and `DUEL_PUBLIC_URL` to the approved HTTPS URL.
-Set `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` in the environment. Set
+Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `DUEL_DAILY_KEY` in the environment. Set
 `DUEL_WEB_SESSION_KEY` to a stable random secret if web session tokens must
 survive process restarts. The tester keeps the token in memory for the open page. The health route
 is `/api/health`.

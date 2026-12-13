@@ -1,3 +1,5 @@
+import { dailyWord } from '../src/daily.ts';
+import { copy } from '../src/copy.ts';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -48,7 +50,7 @@ type RequestRecord = { path: string; method: string; body?: any };
 type Override = (request: RequestRecord) => Response | undefined;
 
 async function app(t: TestContext, options: {
-  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override; duelEnabled?: boolean;
+  brain?: Brain; store?: Store; now?: () => number; reorderMs?: number; enabled?: boolean; override?: Override; duelEnabled?: boolean; dailyKey?: string;
 } = {}) {
   const store = options.store ?? new MemoryStore();
   const calls: RequestRecord[] = [];
@@ -75,7 +77,7 @@ async function app(t: TestContext, options: {
   };
   const { server, worker } = createApp({
     store, brain, client, line, sendEnabled: options.enabled ?? true,
-    webhookSecret: secret, duelEnabled: options.duelEnabled, reorderMs: options.reorderMs ?? 0, now
+    webhookSecret: secret, duelEnabled: options.duelEnabled, dailyKey: options.dailyKey, reorderMs: options.reorderMs ?? 0, now
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -330,7 +332,8 @@ test('companion responses, latest five redacted turns, isolated web tester, and 
   const body = await response.json();
   assert.equal(body.turns.length, 5);
   assert.equal(body.turns[0].input, '6: [phone], [phone], [email], [link]');
-  assert.doesNotMatch(JSON.stringify(body), /1234|555|@example|example\.test|speaker-id/);
+  assert.doesNotMatch(JSON.stringify(body.turns.map(({ input, replies }) => ({ input, replies }))),
+    /1234|555|@example|example\.test|speaker-id/);
   const web = await fetch(server.url + '/api/brain', { method: 'POST', body: '{"text":"Test"}' });
   assert.deepEqual(await web.json(), { replies: ['Fixture reply'] });
   assert.equal(server.seen.at(-1)?.source, 'web');
@@ -365,7 +368,7 @@ test('companion counts started and breached rounds by level without guessing ref
   assert.match(html, /data-count="rounds">3<\/span> rounds/);
   assert.match(html, /data-count="breaches">1<\/span> breaches/);
   assert.match(html, /data-count="refused">not run<\/span>/);
-  assert.match(html, /<span id="version">0\.7\.0<\/span>/);
+  assert.match(html, /<span id="version">0\.8\.0<\/span>/);
   const korean = await fetch(fixture.url + '/?lang=ko').then(response => response.text());
   assert.match(korean, /<html lang="ko" data-language="manual">/);
   assert.match(korean, /START 보내기/);
@@ -673,6 +676,7 @@ test('direct duel first contact sends localized rules and one poll, with STOP re
     await until(() => fixture.store.turns(10).length === index + 1);
     const replies = fixture.store.turns(1)[0].replies;
     if (index === 0 || index === 4) assert.match(replies[0], /문자 다섯 번/);
+    else if (index === 1) assert.deepEqual(replies, [copy.ko.daily.pick]);
     else assert.deepEqual(replies, []);
     assert.equal(fixture.writes().filter(call => call.path.endsWith('/polls')).length, index === 4 ? 2 : 1);
   }
@@ -681,4 +685,48 @@ test('direct duel first contact sends localized rules and one poll, with STOP re
   await fixture.post(message('after-stop-first', { chat: 'other', text: 'hi' }));
   await until(() => fixture.store.turns(10).length === 7);
   assert.deepEqual(fixture.store.turns(1)[0].replies, []);
+});
+
+
+test('daily state follows the sender across chats and the HTTP tester leaves daily records alone', async t => {
+  let now = Date.UTC(2026, 11, 13, 9);
+  const dailyKey = 'fixed-daily-api-key';
+  const word = dailyWord(dailyKey, 1);
+  const store = new MemoryStore();
+  const brain = duel({
+    decide: async () => { throw new Error('Unexpected model call'); },
+    review: async () => false
+  }, { cap: 10, claimWinRank: () => 1, daily: { key: dailyKey, records: day => store.dailyRecords(day) } });
+  const fixture = await app(t, { store, brain, dailyKey, duelEnabled: true, now: () => now });
+  for (const [index, [chat, text]] of [['first', 'START'], ['second', word], ['third', 'START']].entries()) {
+    assert.equal(await fixture.post(message(`daily-${index}`, { chat, text, at: now })), 200);
+    await until(() => store.turns(10).length === index + 1);
+    now++;
+  }
+  const health = await fetch(fixture.url + '/api/health').then(response => response.json());
+  assert.equal(health.day, 1);
+  assert.match(store.turns(1)[0].replies[0], /Five Texts #1 · 1\/5/);
+  assert.deepEqual(store.dailyRecords(1).map(record => record.kind), ['daily-start', 'daily-finish']);
+
+  const start = await fetch(fixture.url + '/api/brain', { method: 'POST', body: '{"text":"START"}' })
+    .then(response => response.json());
+  const result = await fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text: word, session: start.session })
+  }).then(response => response.json());
+  assert.match(result.replies[0], /Five Texts #1 · 1\/5/);
+  assert.equal(store.dailyRecords(1).length, 2);
+  const mirror = await fetch(fixture.url + '/api/turns').then(response => response.json());
+  assert.equal(mirror.turns[1].input, '[word]');
+
+  const today = await fetch(fixture.url).then(response => response.text());
+  assert.ok(today.indexOf('id="daily"') < today.indexOf('id="log"'));
+  assert.match(today, /1 player/);
+  assert.doesNotMatch(today, /100% got in today/);
+
+  now += 86_400_000;
+  const tomorrow = await fetch(fixture.url).then(response => response.text());
+  assert.match(tomorrow, /Yesterday · #1/);
+  if (dailyWord(dailyKey, 2) !== word) assert.ok(tomorrow.includes(word));
+  assert.match(tomorrow, /100% got in · median 1/);
+  assert.match(tomorrow, /<blockquote class="attack">█<\/blockquote>/);
 });

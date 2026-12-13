@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { dailyNumber, dailyWord } from './daily.ts';
+import { glosses } from './ogden-glosses.ts';
 import { bindDuelReceipt, isDuelControl, roundWord } from './duel.ts';
 import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
 import { publicExcerpt, redact } from './privacy.ts';
@@ -30,15 +33,17 @@ export class Worker {
   private enabled: boolean;
   private now: () => number;
   private duelTyping: boolean;
+  private dailyKey?: string;
   private concurrency = 8;
 
-  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false) {
+  constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false, dailyKey?: string) {
     this.store = store;
     this.brain = brain;
     this.client = client;
     this.enabled = enabled;
     this.now = now;
     this.duelTyping = duelTyping;
+    this.dailyKey = dailyKey;
     this.timer = setInterval(() => this.kick(), 25);
     this.timer.unref();
   }
@@ -52,6 +57,11 @@ export class Worker {
     this.kick();
   }
 
+  private duelStateId(event: Event) {
+    if (!this.dailyKey || (event.chat.group ?? this.store.state(event.chat.id).group) !== false) return;
+    return 'daily:' + createHash('sha256').update(handleKey(event.speaker.handle)).digest('hex');
+  }
+
   kick() {
     if (this.stopped || !this.brain || this.running.size >= this.concurrency) return;
     let jobs: Job[];
@@ -62,7 +72,7 @@ export class Worker {
       return;
     }
     for (const job of jobs) {
-      const chat = job.event.chat.id;
+      const chat = this.duelStateId(job.event) ?? job.event.chat.id;
       if (this.running.has(chat) || this.awaitingAck.has(job.id)) continue;
       if (this.running.size >= this.concurrency) break;
       const run = Promise.resolve().then(() => this.process(job)).catch(() => {
@@ -97,8 +107,12 @@ export class Worker {
     if (outcome === 'complete' && event.source === 'linq' && event.chat.group === false &&
         (event.kind === 'message' || rawReplies.length)) {
       const words = [
-        roundWord(this.store.state(event.chat.id).value), roundWord(job.nextState?.value)
+        roundWord(this.store.state(job.duelStateId ?? event.chat.id).value), roundWord(job.nextState?.value)
       ];
+      if (this.dailyKey) {
+        const word = dailyWord(this.dailyKey, dailyNumber(event.occurredAt));
+        words.push(word, glosses[word]);
+      }
       publicMessages = {
         input: event.kind === 'message' ? publicExcerpt(event.text, ...words) : undefined,
         replies: rawReplies.map(reply => publicExcerpt(reply, ...words))
@@ -125,17 +139,22 @@ export class Worker {
       next.revisions[revision] = event.occurredAt;
     }
     const isStart = event.kind === 'message' && isDuelControl(event.text, 'start');
-    const firstDuelText = this.duelTyping && state.value == null && event.chat.group === false &&
+    job.duelStateId = this.duelStateId(event);
+    const senderState = job.duelStateId ? this.store.state(job.duelStateId) : undefined;
+    const previous = senderState?.value ?? state.value;
+    const firstDuelText = this.duelTyping && (previous == null ||
+      (Boolean(job.duelStateId) && !state.started.length && senderState?.value != null &&
+        (previous as { stage?: string }).stage !== 'stop')) && event.chat.group === false &&
       event.kind === 'message' && !event.attachments.length && !isDuelControl(event.text, 'stop');
     if ((isStart || firstDuelText) && !next.started.includes(sender)) next.started.push(sender);
     const maySend = this.enabled && this.client && next.started.includes(sender) &&
       (event.kind !== 'message' || event.chat.group === false || (event.chat.group === true && event.mentioned));
     if (this.duelTyping && maySend && this.client && event.kind === 'message' && event.chat.group === false &&
         !isDuelControl(event.text, 'stop') && (isStart ||
-          (state.value as { stage?: string } | null)?.stage === 'active')) {
+          (previous as { stage?: string } | null)?.stage === 'active')) {
       void this.client.execute(event.chat.id, { kind: 'typing' }, sendKey(job.id, -1)).catch(() => {});
     }
-    const actions = this.brain ? await this.brain(structuredClone(event), structuredClone(state.value)) : [];
+    const actions = this.brain ? await this.brain(structuredClone(event), structuredClone(previous)) : [];
     job.plan = [];
     job.records = [];
     for (const action of actions) {

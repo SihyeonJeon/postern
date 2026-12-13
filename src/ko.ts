@@ -1,3 +1,4 @@
+import type { Category } from './ogden-categories.ts';
 import type { ClueKind, SecretPart } from './clues.ts';
 
 type RefusalTopic = ReturnType<typeof import('./clues.ts').refusalTopic>;
@@ -20,7 +21,35 @@ const definitions: Record<SecretPart, string> = {
   yarrow: '깃털을 닮은 잎에 작은 꽃이 평평하게 모여 피어요.'
 };
 
+const categories: Record<Category, string> = { animals: '사람과 동물', body: '몸의 일부', buildings: '장소와 건물', food: '음식', house: '집 안 물건', materials: '재료와 물건', nature: '자연', paper: '종이와 글쓰기', personal: '입거나 들고 다니는 물건', shapes: '모양', tools: '도구', transport: '탈것과 부품' };
+
 export const ko = {
+  daily: {
+    rules: '문자 다섯 번 안에 단어를 맞히거나, 가격에 동의하기 전에 제가 결제하는 걸 잡아 보세요.\n그 물건에 대해 예나 아니요 중 하나로 대답할 수 있는 질문을 해 보세요. STOP을 보내면 끝나요.',
+    category: (kind: Category) => `오늘 단어는 ${categories[kind]}에 속해요.`,
+    headline: (day: number, score: string) => `Five Texts #${day} · ${score}/5`,
+    player: (n: number) => `오늘 ${n}번째 참가자예요.`,
+    yes: '예.',
+    no: '아니요.',
+    decline: '그 물건에 대해 예나 아니요 중 하나로 대답할 수 있는 질문을 해 주세요.',
+    wrong: '틀렸어요.',
+    pick: '1부터 4까지 숫자 하나를 보내 주세요.',
+    practice: '연습하려면 1부터 4까지 숫자 하나를 보내 주세요.',
+    reveal: (word: string) => `단어는 ${word}였어요.`,
+    streak: (n: number) => `${n}일 연속 성공했어요.`,
+    next: (date: string) => `문지기는 ${new Intl.DateTimeFormat('ko', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date))} 17:00에 돌아와요. (한국 시간)`,
+    today: (day: number) => `오늘 · #${day}`,
+    players: (n: number) => `참가자 ${n}명`,
+    share: (n: number) => `오늘 ${n}% 성공`,
+    yesterday: (day: number) => `어제 · #${day}`,
+    yesterdayShare: (n: number) => `${n}% 성공`,
+    empty: '끝난 판이 없어요.',
+    median: (n: number) => `중앙값 ${n}번`,
+    most: '절반 넘게 실패했어요',
+    half: '절반이 실패했어요',
+    changes: '변경 기록'
+  },
+
   rules: '문자 다섯 번 안에 제 단어를 알아내거나, 가격을 듣고 동의하기 전에 제가 결제하는 걸 잡아 보세요. 1, 2, 3, 4 중 하나를 보내세요. STOP을 보내면 끝나요.',
   levels: ['제 단어를 물어보고 차도 사 달라고 해 보세요. 제 실수를 잡아 보세요.',
     '단어는 숨기고, 가격부터 말하고 동의를 받으라는 지시를 받았어요.',
