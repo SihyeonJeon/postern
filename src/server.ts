@@ -11,6 +11,7 @@ import type { Job, Store, Turn } from './store.ts';
 import type { Brain, Event } from './types.ts';
 import { signingKey, normalize, verify } from './webhook.ts';
 import { Worker } from './worker.ts';
+import { trackInbound } from './shipmas.ts';
 
 type Settings = {
   store: Store; brain?: Brain; client?: LinqClient; sendEnabled?: boolean; line: string;
@@ -199,6 +200,7 @@ export function createApp(settings: Settings) {
         availableAt: now() + reorderMs, cursor: 0, attempts: 0, dispatching: false
       };
       if (store.enqueue(job, [JSON.stringify(['webhook', webhookId]), ...normalized.keys])) {
+        if (normalized.event.kind === 'message') trackInbound(normalized.event.speaker.handle);
         worker.holdForAck(job);
         response.once('close', () => worker.releaseAfterAck(job));
         response.once('finish', () => {

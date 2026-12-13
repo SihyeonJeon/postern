@@ -128,6 +128,7 @@ export function page(line: string, stats: Counts, version: string, breach: Retur
     <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}</p>
   </footer>
 </main>
+<script src="https://app.merryshipmas.com/u.js" data-project="${process.env.MS_PROJECT_ID || ''}" defer></script>
 </body>
 </html>`;
 }
