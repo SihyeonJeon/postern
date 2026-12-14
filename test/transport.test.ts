@@ -808,3 +808,82 @@ test('Postern web and phone share the brain while only phone tries enter counts,
   await until(() => store.turns(10).length === 6);
   assert.equal(store.turns(1)[0].replies.length, 0);
 });
+
+test('drop webhook sends two bubbles and one release, masks private fields, and keeps landing GET read-only', async t => {
+  const store = new MemoryStore();
+  const drops = store.enableDrops({ key: 'phone-fixture-key', line, url: 'https://example.test' });
+  const at = Date.UTC(2026, 11, 14, 9);
+  let tracked = 0;
+  const request = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    if (String(url).startsWith('https://app.merryshipmas.com/')) {
+      tracked++;
+      return Promise.resolve(new Response('{}'));
+    }
+    return request(url, init);
+  });
+  const original = process.env.MS_INGEST_KEY;
+  process.env.MS_INGEST_KEY = 'fake-test-key';
+  t.after(() => {
+    if (original === undefined) delete process.env.MS_INGEST_KEY;
+    else process.env.MS_INGEST_KEY = original;
+  });
+  const fixture = await app(t, { store, now: () => at, override: call => {
+    if (call.path.endsWith('/messages')) return Response.json({ message: { id: 'receipt' } }, { status: 202 });
+    const id = call.path.split('/').at(-1);
+    return Response.json({ id, is_group: false, handles: [{ handle: line, is_me: true },
+      { handle: id === 'recipient' ? other : person }] });
+  } });
+  const get = (path: string) => fetch(fixture.url + path);
+  const text = (index: number) => fixture.writes().filter(call => call.path.endsWith('/messages'))[index]?.body.message.parts[0].value;
+  const post = (id: string, body: string, sender = person, chat = 'direct') =>
+    fixture.post(message(id, { text: body, at, chat, sender }));
+  await post('v1-start', 'START');
+  await until(() => Boolean(text(0)));
+  assert.match(text(0), /Postern here/);
+  await post('v1-keep', 'Keep: Hidden 8271; Ask: Which dog? Answer: Bori');
+  await until(() => Boolean(text(2)));
+  const token = /Kept as (\w{4})/.exec(text(1))![1];
+  assert.match(text(2), /I left something for you/);
+  const before = drops.counts();
+  const landing = await get('/o/' + token).then(response => response.text());
+  assert.match(landing, new RegExp(`sms:\\+12025550100\\?&amp;body=OPEN%20${token}`));
+  assert.match(landing, /role="img"/);
+  assert.equal(landing.replaceAll(token, 'AAAA'), await get('/o/AAAA').then(response => response.text())
+    .then(html => html.replace(/<path fill="#000" d="[^"]+"\/>/, landing.match(/<path fill="#000" d="[^"]+"\/>/)![0])));
+  assert.deepEqual(drops.counts(), before);
+  const home = await get('/').then(response => response.text());
+  assert.match(home, /width="160" height="160"/);
+  assert.match(home, /aria-label="Scan to text START to Postern"/);
+  assert.doesNotMatch(home, /guard a secret word/);
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.0');
+
+  const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text: value, session })
+  }).then(response => response.json());
+  assert.match((await web(`OPEN ${token}`)).replies[0], /^No drop/);
+  const sample = await web('OPEN SAMPLE');
+  assert.match((await web('Postern', sample.session)).replies[0], /opened the sample/);
+  assert.equal(tracked, 2);
+  assert.deepEqual(drops.counts(), before);
+
+  await post('v1-open', `OPEN ${token}`, other, 'recipient');
+  await until(() => Boolean(text(3)));
+  assert.match(text(3), /Which dog/);
+  await post('v1-answer', 'Bori', other, 'recipient');
+  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was opened')));
+  await until(() => store.publicTurns(5, true, true).some(turn => turn.input === '[answer]'));
+  const mirror = await get('/api/turns').then(response => response.text());
+  assert.match(mirror, /\[kept text\]/);
+  assert.match(mirror, /\[answer\]/);
+  assert.match(mirror, /\[question\]/);
+  assert.match(mirror, /\[code\]/);
+  for (const value of ['Hidden 8271', 'Which dog', 'Bori', token, line, person, other]) {
+    assert.ok(!mirror.includes(value));
+    assert.ok(!JSON.stringify(store.turns(20)).includes(value));
+  }
+  await post('v1-used', `OPEN ${token}`, other, 'recipient');
+  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
+  assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
+  assert.equal(tracked, 5);
+});

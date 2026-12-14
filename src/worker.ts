@@ -36,6 +36,7 @@ export class Worker {
   private dailyKey?: string;
   private concurrency = 8;
   private posternEnabled: boolean;
+  private nextSweep = 0;
 
   constructor(store: Store, brain: Brain | undefined, client: LinqClient | undefined, enabled: boolean, now = Date.now, duelTyping = false, dailyKey?: string, posternEnabled = false) {
     this.store = store;
@@ -65,10 +66,16 @@ export class Worker {
   }
 
   kick() {
-    if (this.stopped || !this.brain || this.running.size >= this.concurrency) return;
+    if (this.stopped || (!this.brain && !this.store.drops) || this.running.size >= this.concurrency) return;
     let jobs: Job[];
     try {
-      jobs = this.store.pending(this.concurrency, this.now());
+      const now = this.now();
+      const drops = this.store.drops;
+      if (drops && now >= this.nextSweep) {
+        this.store.dropTransaction(() => drops.sweep(now));
+        this.nextSweep = now + 1000;
+      }
+      jobs = this.store.pending(this.concurrency, now);
     } catch {
       console.error('Unable to read the inbound queue');
       return;
@@ -92,6 +99,17 @@ export class Worker {
 
   private finish(job: Job, outcome: Turn['outcome']) {
     const event = job.event;
+    if (this.store.drops) {
+      const replies = job.dropTurn?.replies.slice(0, job.cursor) ?? [];
+      const input = job.dropTurn?.input;
+      this.store.complete(job, {
+        receivedAt: job.receivedAt, ackAt: job.ackAt, acceptedAt: job.acceptedAt,
+        kind: event.kind, group: event.chat.group, input, replies, outcome,
+        publicMessages: replies.length ? { input, replies } : undefined,
+        dropTurn: true, posternTry: replies.length ? true : undefined
+      });
+      return;
+    }
     const input = 'text' in event ? redact(event.text) : undefined;
     const delivered = (job.plan ?? []).slice(0, job.cursor);
     const rawReplies = delivered.flatMap(action =>
@@ -137,6 +155,20 @@ export class Worker {
   }
 
   private async plan(job: Job) {
+    const drops = this.store.drops;
+    if (drops) {
+      this.store.dropTransaction(() => {
+        const at = this.now();
+        drops.sweep(at);
+        const queuedStop = this.store.stopQueued(job.event.chat.id, job.id);
+        const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
+        const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at) : { replies: [], input: undefined };
+        job.plan = result.replies.map(reply => ({ kind: 'text', text: reply.text }));
+        job.dropTurn = { input: result.input, replies: result.replies.map(reply => reply.publicText) };
+        this.store.save(job);
+      });
+      return 'planned';
+    }
     const state = this.store.state(job.event.chat.id);
     const event = job.event;
     event.chat.group ??= state.group;
@@ -182,6 +214,10 @@ export class Worker {
   }
 
   private async process(job: Job) {
+    if (this.store.drops && job.plan && !job.dropTurn && !job.dropNoticeOwner) {
+      this.finish(job, 'stale');
+      return;
+    }
     // An interrupted request can already have reached Linq. Keep its outcome visible.
     if (job.dispatching) {
       this.finish(job, 'uncertain');
@@ -208,9 +244,12 @@ export class Worker {
       this.finish(job, 'complete');
       return;
     }
+    const shouldSilence = () =>
+      ((this.duelTyping || this.store.drops) && this.store.stopQueued(job.event.chat.id, job.id)) ||
+      (job.dropNoticeOwner && this.store.drops?.isStopped(job.dropNoticeOwner));
     let chatRecipients: string[] | undefined;
     while (job.cursor < job.plan.length) {
-      if (this.duelTyping && this.store.stopQueued(job.event.chat.id, job.id)) {
+      if (shouldSilence()) {
         this.finish(job, 'complete');
         return;
       }
@@ -218,7 +257,11 @@ export class Worker {
       let pairs: string[] = [];
       try {
         chatRecipients ??= await client.recipients(job.event.chat.id);
-        if (this.duelTyping && this.store.stopQueued(job.event.chat.id, job.id)) {
+        if (this.store.drops && (chatRecipients.length !== 1 || chatRecipients[0] !== handleKey(job.event.speaker.handle))) {
+          this.finish(job, 'failed');
+          return;
+        }
+        if (shouldSilence()) {
           this.finish(job, 'complete');
           return;
         }

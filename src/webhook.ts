@@ -85,7 +85,8 @@ export function normalize(payload: unknown, ownHandle: string): { event: Event; 
     const reply = record(message.reply_to);
     const root = string(reply.message_id);
     event = { ...base, kind: 'message', text: textParts.map(part => string(part.value) ?? '').join('\n'),
-      attachments, mentioned, replyTo: root ? { messageId: root, partIndex: index(reply.part_index) } : undefined };
+      attachments, mentioned, ...(parts.some(part => part.type !== 'text') ? { nonTextParts: true as const } : {}),
+      replyTo: root ? { messageId: root, partIndex: index(reply.part_index) } : undefined };
     keys.push(JSON.stringify(['message', chatId, messageId]));
   } else if (type === 'message.edited') {
     const part = record(data.part);

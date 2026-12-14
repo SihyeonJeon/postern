@@ -1,5 +1,4 @@
-import { postern } from './postern.ts';
-import { providerModels } from './models.ts';
+import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { LinqClient } from './linq.ts';
 import { MemoryStore, SQLiteStore } from './store.ts';
@@ -17,16 +16,21 @@ const customBrain: Brain | undefined = module.brain;
 if (env.BRAIN_MODULE && typeof customBrain !== 'function') throw new Error('Brain module must export brain');
 const client = env.LINQ_API_TOKEN ? new LinqClient(env.LINQ_API_TOKEN, line) : undefined;
 const store = env.STORE_PATH ? new SQLiteStore(env.STORE_PATH) : new MemoryStore();
-const duelEnabled = Boolean(env.ANTHROPIC_API_KEY && env.OPENAI_API_KEY && !customBrain);
 const dailyKey = env.DUEL_DAILY_KEY;
-if ((duelEnabled || env.NODE_ENV === 'production') && !dailyKey) throw new Error('DUEL_DAILY_KEY is required');
-const models = providerModels({ anthropic: env.ANTHROPIC_API_KEY, openai: env.OPENAI_API_KEY,
-  levels: { 1: 'haiku', 2: 'haiku', 3: 'haiku', 4: 'haiku' }, reviewer: 'mini' });
-const brain = customBrain ?? (duelEnabled ? postern(models.postern, {
-  key: dailyKey!, counts: day => store.posternCounts(day), url: env.DUEL_PUBLIC_URL
-}) : undefined);
+if (!customBrain && (env.NODE_ENV === 'production' || env.STORE_PATH || env.LINQ_SEND_ENABLED === 'true') && !dailyKey) {
+  throw new Error('DUEL_DAILY_KEY is required');
+}
+const lineEnd = env.DROP_LINE_END === undefined ? undefined : Date.parse(env.DROP_LINE_END);
+if (lineEnd !== undefined && (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(env.DROP_LINE_END!) ||
+    !Number.isFinite(lineEnd))) throw new Error('Invalid DROP_LINE_END');
+const url = env.DUEL_PUBLIC_URL ? new URL(env.DUEL_PUBLIC_URL) : undefined;
+if (url && (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)) {
+  throw new Error('DUEL_PUBLIC_URL must be an HTTPS origin');
+}
+if (!customBrain && env.LINQ_SEND_ENABLED === 'true' && !url) throw new Error('DUEL_PUBLIC_URL is required');
+if (!customBrain) store.enableDrops({ key: dailyKey ?? randomBytes(32).toString('hex'), line, url: url?.origin, lineEnd });
 const { server, worker } = createApp({
-  store, brain, client, line, duelEnabled, posternEnabled: !customBrain, dailyKey: duelEnabled ? dailyKey : undefined, sendEnabled: env.LINQ_SEND_ENABLED === 'true',
+  store, brain: customBrain, client, line, sendEnabled: env.LINQ_SEND_ENABLED === 'true',
   webSessionKey: env.DUEL_WEB_SESSION_KEY, webhookSecret: env.LINQ_WEBHOOK_SECRET, reorderMs: Number(env.REORDER_MS ?? 150)
 });
 server.listen(Number(env.PORT ?? 3000), env.HOST ?? '127.0.0.1', () => console.log('HTTP server listening'));

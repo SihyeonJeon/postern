@@ -1,3 +1,5 @@
+import { Drops } from './drops.ts';
+import { dropCrypto } from './drop-crypto.ts';
 import type { CountsToday, PosternRecord, TryRecord } from './postern.ts';
 import type { DailyRecord } from './daily.ts';
 import { randomInt } from 'node:crypto';
@@ -28,6 +30,8 @@ export type Job = {
   cursor: number;
   attempts: number;
   dispatching: boolean;
+  dropTurn?: { input?: string; replies: string[] };
+  dropNoticeOwner?: string;
 };
 export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   kind: Event['kind'];
@@ -36,6 +40,7 @@ export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   input?: string;
   replies: string[];
   posternTry?: true;
+  dropTurn?: true;
   publicMessages?: { input?: string; replies: string[] };
 };
 
@@ -51,13 +56,15 @@ export type Counts = {
 };
 
 export interface Store {
+  drops?: Drops;
+  dropTransaction<T>(run: () => T): T;
   enqueue(job: Job, keys: string[]): boolean;
   save(job: Job): void;
   pending(limit: number, now: number): Job[];
   state(chat: string): ChatState;
   complete(job: Job, turn: Turn): void;
   turns(limit: number): Turn[];
-  publicTurns(limit: number, posternOnly?: boolean): PublicTurn[];
+  publicTurns(limit: number, posternOnly?: boolean, dropsOnly?: boolean): PublicTurn[];
   reserve(pairs: string[], now: number): number;
   block(pairs: string[], until: number): void;
   close(): void;
@@ -74,6 +81,50 @@ export interface Store {
 export class SQLiteStore implements Store {
   private db: DatabaseSync;
   private owner?: DatabaseSync;
+  private jobCrypto?: ReturnType<typeof dropCrypto>;
+  drops?: Drops;
+
+  enableDrops(config: ConstructorParameters<typeof Drops>[1]) {
+    this.jobCrypto = dropCrypto(config.key);
+    this.drops = new Drops(this.db, config, (notice, now) => {
+      const event: Event = {
+        kind: 'message', source: 'linq', chat: { id: notice.chat, group: false },
+        speaker: { handle: notice.owner.slice('linq:'.length) }, eventId: notice.id, messageId: notice.id,
+        occurredAt: now, late: false, text: '', attachments: [], mentioned: false
+      };
+      const job: Job = {
+        id: notice.id, event, receivedAt: now, availableAt: now, cursor: 0, attempts: 0, dispatching: false,
+        plan: [{ kind: 'text', text: notice.reply.text }], dropNoticeOwner: notice.owner
+      };
+      this.insertJob(job);
+    });
+    return this.drops;
+  }
+
+  dropTransaction<T>(run: () => T): T { return this.transaction(run); }
+
+  private jobValue(job: Job) {
+    if (!this.jobCrypto) return JSON.stringify(job);
+    const stop = job.event.kind === 'message' && !job.event.attachments.length && !job.event.nonTextParts &&
+      job.event.text.trim().toUpperCase() === 'STOP';
+    return JSON.stringify({
+      encrypted: this.jobCrypto.seal(job, 'job:' + job.id),
+      ...(job.plan ? { plan: true } : {}),
+      ...(stop ? { stop: true } : {})
+    });
+  }
+
+  private readJob(id: string, serialized: string): Job {
+    const value = JSON.parse(serialized);
+    if (!value.encrypted) return value;
+    if (!this.jobCrypto) throw new Error('Encrypted job requires the drop key');
+    return this.jobCrypto.open<Job>(value.encrypted, 'job:' + id);
+  }
+
+  private insertJob(job: Job) {
+    this.db.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?)')
+      .run(job.id, job.event.chat.id, job.event.occurredAt, job.availableAt, this.jobValue(job));
+  }
 
   constructor(path: string, worker = true) {
     if (worker && path !== ':memory:') {
@@ -146,20 +197,19 @@ export class SQLiteStore implements Store {
       const insert = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?, ?)');
       for (const key of keys) insert.run(key, job.receivedAt + 86_400_000);
       if (duplicate) return false;
-      this.db.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?)')
-        .run(job.id, job.event.chat.id, job.event.occurredAt, job.availableAt, JSON.stringify(job));
+      this.insertJob(job);
       return true;
     });
   }
 
   save(job: Job) {
     this.db.prepare('UPDATE jobs SET available = ?, value = ? WHERE id = ?')
-      .run(job.availableAt, JSON.stringify(job), job.id);
+      .run(job.availableAt, this.jobValue(job), job.id);
   }
 
   pending(limit: number, now: number) {
     const rows = this.db.prepare(`
-      SELECT job.value FROM jobs job
+      SELECT job.id, job.value FROM jobs job
       WHERE job.available <= ? AND NOT EXISTS (
         SELECT 1 FROM jobs earlier WHERE earlier.chat = job.chat AND (
           (json_type(earlier.value, '$.plan') IS NULL, earlier.occurred, earlier.id)
@@ -168,7 +218,7 @@ export class SQLiteStore implements Store {
       )
       ORDER BY job.available, job.occurred, job.id LIMIT ?
     `).all(now, limit);
-    return rows.map(row => JSON.parse(String(row.value)) as Job);
+    return rows.map(row => this.readJob(String(row.id), String(row.value)));
   }
 
   state(chat: string): ChatState {
@@ -201,13 +251,14 @@ export class SQLiteStore implements Store {
       .map(row => JSON.parse(String(row.value)) as Turn);
   }
 
-  publicTurns(limit: number, posternOnly = false): PublicTurn[] {
+  publicTurns(limit: number, posternOnly = false, dropsOnly = false): PublicTurn[] {
     return this.db.prepare(`
       SELECT received, json_extract(value, '$.publicMessages') AS messages
       FROM turns WHERE json_type(value, '$.publicMessages') = 'object'
         AND (? = 0 OR json_extract(value, '$.posternTry') = 1)
+        AND (? = 0 OR json_extract(value, '$.dropTurn') = 1)
       ORDER BY received DESC, seq DESC LIMIT ?
-    `).all(Number(posternOnly), limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
+    `).all(Number(posternOnly), Number(dropsOnly), limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
   }
 
   reserve(pairs: string[], now: number) {
@@ -347,8 +398,10 @@ export class SQLiteStore implements Store {
   stopQueued(chat: string, except: string) {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM jobs WHERE chat = ? AND id <> ?
-        AND json_extract(value, '$.event.kind') = 'message'
-        AND upper(trim(json_extract(value, '$.event.text'), char(9, 10, 13, 32))) = 'STOP' LIMIT 1
+        AND (json_extract(value, '$.stop') = 1 OR (
+          json_extract(value, '$.event.kind') = 'message'
+          AND upper(trim(json_extract(value, '$.event.text'), char(9, 10, 13, 32))) = 'STOP'
+        )) LIMIT 1
     `).get(chat, except));
   }
 

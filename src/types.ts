@@ -16,7 +16,7 @@ type Base = {
 
 export type Event = Base & (
   | { kind: 'message'; messageId: string; text: string; attachments: Attachment[];
-      mentioned: boolean; replyTo?: { messageId: string; partIndex?: number } }
+      mentioned: boolean; nonTextParts?: true; replyTo?: { messageId: string; partIndex?: number } }
   | { kind: 'edit'; messageId: string; partIndex: number; text: string }
   | { kind: 'reaction'; messageId: string; operation: 'add' | 'remove'; reaction: Reaction;
       reactionId?: string; partIndex?: number; emoji?: string; sticker?: Attachment }

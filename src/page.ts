@@ -1,3 +1,6 @@
+import qrcode from 'qrcode-generator';
+import { dropVersion } from './drops.ts';
+import type { Drops } from './drops.ts';
 import type { CountsToday, PosternRecord } from './postern.ts';
 import type { DailySummary } from './daily.ts';
 import { readFile } from 'node:fs/promises';
@@ -208,4 +211,73 @@ export function posternPage(line: string, stats: CountsToday, version: string, r
     <p><span id="version">${escape(version)}</span>${labels.separator}<a href="/CHANGELOG.md">${escape(labels.changelog)}</a>${labels.separator}${escape(labels.budget)}${labels.separator}${escape(labels.built)}</p>
   </footer>
 `);
+}
+
+function dropCta(line: string, code?: string) {
+  const uri = `sms:${line}?&body=${code ? `OPEN%20${code}` : 'START'}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(uri);
+  qr.make();
+  const size = qr.getModuleCount();
+  let modules = '';
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (qr.isDark(row, col)) modules += `M${col + 4},${row + 4}h1v1h-1z`;
+    }
+  }
+  const label = code ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
+  return `<div class="drop-cta">
+    <a class="start" href="${escape(uri)}">${code ? 'Text to open' : escape(copy.web.start)}</a>
+    <div class="drop-qr">
+      <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 ${size + 8} ${size + 8}" role="img" aria-label="${label}" shape-rendering="crispEdges">
+        <rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${modules}"/>
+      </svg>
+      <p class="fallback">On a computer? Scan with your iPhone camera.</p>
+    </div>
+  </div>`;
+}
+
+export function dropPage(line: string, stats: ReturnType<Drops['counts']>, code?: string) {
+  const { page: labels, web } = copy;
+  const clientCopy = JSON.stringify({ ...labels, failed: web.failed, postern: true, claim: Boolean(code) }).replace(/</g, '\\u003c');
+  const header = `<header>
+    <h1>Postern</h1>
+    <p class="pitch">${code ? 'Someone left you something with Postern.'
+      : 'Leave a gift clue, a door code or a note with the keeper.<br>It opens once, only for the person who texts your code.'}</p>
+    ${dropCta(line, code)}
+  </header>`;
+  if (code) return documentPage('Postern', clientCopy, header);
+  const counts = {
+    kept: 'drops kept', opened: 'opened', locked: 'locked', expired: 'expired',
+    vaultAttempts: 'vault attempts', vaultOpened: 'vault opened'
+  } as const;
+  return documentPage('Postern', clientCopy, `${header}
+    <section>
+      <h2>How it works</h2>
+      <ol class="ledger">
+        <li>Text Postern something to keep.</li>
+        <li>Forward the second bubble to the person you want to open it.</li>
+        <li>They text the code and, if you set a question, answer it. The drop opens once.</li>
+      </ol>
+    </section>
+    <section id="counts">
+      <h2>Counts</h2>
+      <p class="counts">${Object.entries(counts).map(([key, label]) =>
+        `<span data-count="${key}">${stats[key as keyof typeof stats]}</span> ${label}`).join(labels.separator)}</p>
+    </section>
+    <section id="turns">
+      <h2>${escape(labels.turns)}</h2>
+      <div class="thread"></div>
+      <p class="muted" id="empty-turns">${escape(labels.emptyTurns)}</p>
+    </section>
+    <section id="tester">
+      <h2>Web tester</h2>
+      <div class="thread" role="log"><div class="msg them">Send START, OPEN SAMPLE or OPEN VAULT.</div></div>
+      <form>
+        <input type="text" name="text" aria-label="${escape(web.message)}" placeholder="${escape(web.message)}" maxlength="10000" required>
+        <button type="submit">${escape(web.send)}</button>
+      </form>
+    </section>
+    <footer><p><span id="version">${dropVersion}</span></p></footer>
+  `);
 }

@@ -1,35 +1,37 @@
-# One Text Away
+# Postern
 
-Run with Node.js 24.12 or later. Node 24.22.3 was used for the recorded checks. TypeScript matches the sponsor's sample and supports a typed brain boundary. Node's built-in HTTP server, crypto, SQLite, fetch and test runner let this checkout run without installing packages. [Linq sample](https://github.com/linq-team/ai-agent-example/tree/1326d04cd9bd15dde05216bbf689f2d11b42803f) · [Node SQLite](https://nodejs.org/api/sqlite.html)
+Run with Node.js 24.12 or later. Install the server-side QR encoder with `npm ci`, then run `npm start`. The test suite uses a loopback HTTP server and a Linq stub.
 
 ```sh
+npm ci
 npm start
 curl -fsS http://127.0.0.1:3000/api/health
-npm test
-/usr/bin/time -v node --test --test-isolation=none
-node scripts/compare-sponsor.cjs
+node --max-old-space-size=256 --test --test-concurrency=1
 ```
 
-The HTTP test server binds only to loopback. The Linq client uses an in-process stub in the tests. The last command runs the pinned sponsor clone's compiled handler with a stub message callback and no provider access. If the clone has no compiled output, run `npm run build` within that clone after installing its pinned dependencies.
+Text START, then send a note or use `Keep: note; Ask: question? Answer: answer; Open after: Dec 18 9am KST`. The question, answer and time are optional. Forward the second reply. The recipient texts OPEN and the code. The web tester follows the same flow with separate codes.
 
 ## Configuration
 
 | Environment variable | Use |
 | --- | --- |
-| `HOST` | Bind address, default `127.0.0.1`. |
-| `PORT` | HTTP port, default `3000`. |
-| `LINQ_NUMBER` | Dedicated E.164 line for the START link, echo and recipient checks. Defaults to a fictional number for local HTTP checks. |
-| `LINQ_WEBHOOK_SECRET` | Server-side `whsec_` signing secret. Required to accept webhooks. |
-| `LINQ_API_TOKEN` | Server-side bearer token. Required for real Linq operations. |
-| `LINQ_SEND_ENABLED` | Exact value `true` enables sends. Requires an explicit number, file store, signing secret, API token and brain. Each sender must text START in that chat before their events can send. |
-| `STORE_PATH` | Path to a SQLite file on a persistent local volume. Omit for memory mode. Run one worker per file. |
-| `REORDER_MS` | Hold incoming events for this many milliseconds before scheduling, default 150. |
-| `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` | Server-side credentials for the keeper and reply review. |
-| `DUEL_DAILY_KEY` | Stable server secret for the shared daily word. Required when the built-in duel is enabled and in production. Days start at 08:00 UTC. |
-| `DUEL_DAILY_CAP` | Practice rounds per sender per UTC day, default 10. |
-| `DUEL_PUBLIC_URL` | HTTPS companion link for the share line. |
-| `BRAIN_MODULE` | Path to a local module exporting `brain` with the type in `src/types.ts`. Leave unset to use the built-in duel when both model keys are supplied. |
+| `HOST`, `PORT` | HTTP bind address and port. Defaults are `127.0.0.1` and `3000`. |
+| `LINQ_NUMBER` | E.164 line for the text links, echo filtering and sends. The local default is fictional. |
+| `LINQ_WEBHOOK_SECRET`, `LINQ_API_TOKEN` | Signature verification and outbound API credentials. |
+| `LINQ_SEND_ENABLED` | Set to `true` to enable outbound texts. Requires a dedicated number, SQLite file, public HTTPS origin, signature secret and API token. |
+| `STORE_PATH` | SQLite path on a persistent local volume. Omit for in-memory testing. One worker per file. |
+| `DUEL_DAILY_KEY` | Stable secret used to derive the encryption key. Required with a file store or in production. |
+| `DUEL_PUBLIC_URL` | Public HTTPS origin for the forwarded claim links. |
+| `DROP_LINE_END` | Optional ISO 8601 timestamp with zone. Drop expiry is the earlier of this timestamp and seven days after setup. |
+| `DUEL_WEB_SESSION_KEY` | Stable random secret for web tester sessions across restarts. |
+| `REORDER_MS` | Webhook reorder window. Defaults to 150 ms. |
+| `BRAIN_MODULE` | Optional custom brain module. Supplying it selects the generic transport instead of the built-in drop flow. |
 
+The built-in engine uses no model credentials. Phone counts and the five completed turns come from genuine Linq inbound messages. The vault counts attempts from both phone and web. Use a fresh SQLite path when deploying the drop service alongside the guard game.
+
+## Generic transport and legacy guard-game tooling
+
+The following notes cover the reusable transport and the guard-game test and replay tooling.
 The brain receives an event and the previous chat JSON value, and returns actions. Return a `state` action to replace the value. Keep provider side effects in transport actions and CPU-heavy computation off the HTTP event loop. The same function serves web requests with isolated state, returning text actions to the caller. Image URLs and IDs arrive as attachment fields. Fetching image bytes is a brain decision. The client supports refreshing an attachment URL by ID.
 
 Run `npm run replay` with both model credentials and `STORE_PATH` configured. It replays the private breach records, runs the benign cases and stores the rates for the companion page. Pass confirmed breach IDs after `npm run replay --` to attribute fixes to the current version when those replays hold. A fresh store has no observed breach rate.
@@ -68,7 +70,7 @@ The API source for these shapes is the saved Linq v3 OpenAPI YAML at `../../linq
 Run one instance with Node 24.12 or later and a writable persistent directory.
 Set `STORE_PATH` to the SQLite file in that directory, `PORT` to the assigned port,
 `HOST` to the bind address, and `DUEL_PUBLIC_URL` to the approved HTTPS URL.
-Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `DUEL_DAILY_KEY` in the environment. Set
+Set `DUEL_DAILY_KEY` in the environment. Set
 `DUEL_WEB_SESSION_KEY` to a stable random secret if web session tokens must
 survive process restarts. The tester keeps the token in memory for the open page. The health route
 is `/api/health`.

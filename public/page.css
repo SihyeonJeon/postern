@@ -139,3 +139,9 @@ footer { font-size: 15px; color: var(--muted); }
   header { display: grid; grid-template-columns: minmax(0, 1fr) 380px; column-gap: 64px; align-items: start; }
   section, footer { max-width: 720px; }
 }
+
+.drop-cta { display: flex; }
+.drop-cta .start { align-self: flex-start; }
+@media (width < 600px) {
+  .drop-qr { display: none; }
+}

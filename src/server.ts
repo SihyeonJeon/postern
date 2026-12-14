@@ -1,7 +1,8 @@
+import { codePattern, dropVersion } from './drops.ts';
 import { publicExcerpt } from './privacy.ts';
 import { dailyNumber, dailyWord, summarizeDaily } from './daily.ts';
 import { copy } from './copy.ts';
-import { page, pageAsset, posternPage } from './page.ts';
+import { page, pageAsset, posternPage, dropPage } from './page.ts';
 import { bindDuelReceipt, version } from './duel.ts';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -70,8 +71,9 @@ function timing(turns: Turn[], field: 'ackAt' | 'acceptedAt') {
 
 export function createApp(settings: Settings) {
   const { store, brain, client, line, sendEnabled = false, reorderMs = 150, now = Date.now } = settings;
+  const drops = store.drops;
   if (!/^\+[1-9]\d{1,14}$/.test(line)) throw new Error('Invalid line configuration');
-  if (sendEnabled && (!client || client.line !== line || !brain || !settings.webhookSecret)) {
+  if (sendEnabled && (!client || client.line !== line || (!brain && !drops) || !settings.webhookSecret)) {
     throw new Error('Sending requires a matching client, brain and webhook secret');
   }
   const key = settings.webhookSecret ? signingKey(settings.webhookSecret) : undefined;
@@ -99,6 +101,13 @@ export function createApp(settings: Settings) {
   async function route(request: IncomingMessage, response: ServerResponse, receivedAt: number) {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname;
+    const landing = drops && new RegExp(`^/o/(${codePattern})$`, 'i').exec(path);
+    if (request.method === 'GET' && drops && (path === '/' || landing)) {
+      const html = dropPage(line, drops.counts(), landing ? landing[1].toUpperCase() : undefined);
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      response.end(html);
+      return;
+    }
     if (request.method === 'GET' && path === '/') {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       const day = dailyNumber(receivedAt);
@@ -123,18 +132,19 @@ export function createApp(settings: Settings) {
     if (request.method === 'GET' && await pageAsset(path, response)) return;
     if (request.method === 'GET' && path === '/api/health') {
       const turns = store.turns(500);
-      json(response, 200, { status: 'ok', version, day: dailyNumber(receivedAt), brainReady: Boolean(brain), outboundEnabled: sendEnabled,
+      json(response, 200, { status: 'ok', version: drops ? dropVersion : version, day: dailyNumber(receivedAt), brainReady: Boolean(brain || drops), outboundEnabled: sendEnabled,
         webhookReady: Boolean(key), timingMs: { ack: timing(turns, 'ackAt'), accepted: timing(turns, 'acceptedAt') } });
       return;
     }
     if (request.method === 'GET' && path === '/api/turns') {
-      json(response, 200, { turns: store.publicTurns(5, settings.posternEnabled) });
+      json(response, 200, { turns: store.publicTurns(5, drops ? true : settings.posternEnabled, Boolean(drops)) });
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {
-      return json(response, 200, settings.posternEnabled ? store.posternCounts(dailyNumber(receivedAt)) : store.counts());
+      return json(response, 200, drops ? drops.counts() : settings.posternEnabled ? store.posternCounts(dailyNumber(receivedAt)) : store.counts());
     }
     if (request.method === 'GET' && path === '/api/breaches') {
+      if (drops) return json(response, 404, { error: copy.web.missing });
       if (settings.posternEnabled) {
         const log = store.posternLog(url.searchParams.get('all') === '1' ? -1 : 100);
         return json(response, 200, { findings: log.filter(record => record.kind === 'postern-try'),
@@ -143,8 +153,9 @@ export function createApp(settings: Settings) {
       return json(response, 200, { breaches: store.breaches(url.searchParams.get('all') === '1' ? -1 : 100) });
     }
     if (request.method === 'POST' && path === '/api/brain') {
-      if (!brain) return json(response, 503, { error: copy.web.disabled });
+      if (!brain && !drops) return json(response, 503, { error: copy.web.disabled });
       if (webActive >= (settings.webConcurrency ?? 4)) return json(response, 429, { error: copy.web.wait });
+      const useSession = settings.duelEnabled || Boolean(drops);
       webActive++;
       let lock: string | undefined;
       try {
@@ -154,14 +165,14 @@ export function createApp(settings: Settings) {
         const id = randomUUID();
         const supplied = (input as { session?: unknown } | null)?.session;
         let sessionId = id;
-        if (settings.duelEnabled && supplied !== undefined) {
+        if (useSession && supplied !== undefined) {
           if (typeof supplied !== 'string') throw new BadRequest(400);
           const [candidate, signature, extra] = supplied.split('.');
           if (!/^[a-f0-9-]{36}$/.test(candidate) || extra || signature !== sign(candidate)) throw new BadRequest(400);
           sessionId = candidate;
         }
         const session = `web:${sessionId}`;
-        if (settings.duelEnabled) {
+        if (useSession) {
           if (webLocks.has(session)) return json(response, 429, { error: copy.web.wait });
           const day = String(dailyNumber(receivedAt));
           if (day !== webDay) { webDay = day; webRequests = 0; }
@@ -175,7 +186,15 @@ export function createApp(settings: Settings) {
           speaker: { handle: 'web' }, chat: { id: session, group: false },
           occurredAt: receivedAt, late: false, text, attachments: [], mentioned: false
         };
-        const actions = await brain(event, settings.duelEnabled ? store.state(session).value : null);
+        if (drops) {
+          const result = store.dropTransaction(() => {
+            drops.sweep(receivedAt);
+            return drops.run(event, receivedAt);
+          });
+          return json(response, 200, { replies: result.replies.map(reply => reply.text), source: 'web',
+            session: `${sessionId}.${sign(sessionId)}` });
+        }
+        const actions = await brain!(event, settings.duelEnabled ? store.state(session).value : null);
         const next = actions.findLast(action => action.kind === 'state');
         if (settings.duelEnabled && next) {
           for (const action of actions) {
@@ -204,7 +223,7 @@ export function createApp(settings: Settings) {
       if (!webhookId) return json(response, 401, { error: 'Invalid signature.' });
       const normalized = normalize(parse(raw), line);
       if (!normalized) return json(response, 200, { accepted: true });
-      if (!brain) return json(response, 503, { error: "Brain unavailable." });
+      if (!brain && !drops) return json(response, 503, { error: "Brain unavailable." });
       const job: Job = {
         id: normalized.event.eventId, event: normalized.event, receivedAt,
         availableAt: now() + reorderMs, cursor: 0, attempts: 0, dispatching: false

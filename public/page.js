@@ -126,7 +126,8 @@ function startTester() {
 }
 
 function startPage() {
-  if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) select('.fallback').hidden = true;
+  if (labels.claim) return;
+  if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) document.querySelector('header > div > .fallback')?.setAttribute('hidden', '');
   const refresh = () => {
     read('/api/counts').then(updateCounts).catch(() => {});
     read('/api/turns').then(showTurns).catch(() => {});
