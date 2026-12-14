@@ -258,6 +258,7 @@ export class Worker {
       try {
         chatRecipients ??= await client.recipients(job.event.chat.id);
         if (this.store.drops && (chatRecipients.length !== 1 || chatRecipients[0] !== handleKey(job.event.speaker.handle))) {
+          console.error('Outbound step failed', JSON.stringify({ step: 'recipient check', count: chatRecipients.length }));
           this.finish(job, 'failed');
           return;
         }
@@ -294,6 +295,18 @@ export class Worker {
           return;
         }
         const definite = error instanceof LinqHttpError && error.status < 500;
+        console.error('Outbound step failed', JSON.stringify({
+          step: job.dispatching ? 'send' : 'prepare', cursor: job.cursor, attempts: job.attempts,
+          status: error instanceof LinqHttpError ? error.status : undefined,
+          name: error instanceof Error ? error.name : 'unknown'
+        }));
+        // Nothing reached Linq yet, so a lookup that timed out or hit a server error is safe to try again.
+        if (!job.dispatching && !definite && job.attempts < 3) {
+          job.availableAt = this.now() + 500 * 2 ** job.attempts;
+          job.attempts++;
+          this.store.save(job);
+          return;
+        }
         this.finish(job, job.dispatching && !definite ? 'uncertain' : 'failed');
         return;
       }
