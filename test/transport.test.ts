@@ -856,7 +856,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(home, /width="160" height="160"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.0');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.1');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
@@ -886,4 +886,64 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
   assert.equal(tracked, 5);
+});
+
+for (const [scenario, failures, outcome, lookups, sends] of [
+  ['transient lookup failure', 1, 'complete', 2, 1],
+  ['three lookup failures', 3, 'failed', 3, 0],
+  ['connection lost after dispatch', 0, 'uncertain', 1, 1]
+] as const) {
+  test(`drop outbound: ${scenario}`, async t => {
+    const store = new MemoryStore();
+    store.enableDrops({ key: 'retry-fixture', line });
+    let at = Date.now();
+    let gets = 0;
+    const fixture = await app(t, { store, now: () => at, override: request => {
+      if (request.method === 'GET') {
+        if (++gets <= failures) throw new Error('lookup unavailable');
+      } else if (outcome === 'uncertain') throw new Error('lost receipt');
+      else return Response.json({ message: { id: 'receipt' } }, { status: 202 });
+    } });
+    await fixture.post(message('retry', { at }));
+    await until(() => {
+      at += 1000;
+      fixture.worker.kick();
+      return store.turns(1).length;
+    });
+    assert.equal(store.turns(1)[0].outcome, outcome);
+    assert.equal(gets, lookups);
+    assert.equal(fixture.writes().length, sends);
+    assert.equal(store.pending(10, at + 60_000).length, 0);
+  });
+}
+
+test('free-form phone and web drops disclose accepted answers only to the sender', async t => {
+  const store = new MemoryStore();
+  const input = "wifi is sunflower88, she has to say what city we met in, it's Busan";
+  const calls: string[] = [];
+  store.enableDrops({ key: 'free-form', line, extract: async text => {
+    calls.push(text);
+    return { content: 'wifi is sunflower88', question: 'What city did we meet in?', answers: ['Busan'] };
+  } });
+  const fixture = await app(t, { store, override: request => {
+    if (request.method !== 'GET') return Response.json({ message: { id: 'receipt' } }, { status: 202 });
+  } });
+  const web = async (text: string, session?: string) => fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text, session })
+  }).then(response => response.json());
+  const kept = await web(input);
+  assert.match(kept.replies[0], /“What city did we meet in\?” \(I'll accept: Busan\)\./);
+  const token = /Kept as (\w{4})/.exec(kept.replies[0])![1];
+  const opened = await web('OPEN ' + token);
+  assert.doesNotMatch(opened.replies[0], /Busan|sunflower/);
+  assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not it/);
+  assert.equal((await web('BUSAN', opened.session)).replies[0],
+    'Here it is:\nwifi is sunflower88\n\nThat was the only copy; it is deleted now.');
+  await fixture.post(message('natural', { text: input }));
+  await until(() => store.publicTurns(5, true, true).length);
+  assert.match(fixture.writes()[0].body.message.parts[0].value, /I'll accept: Busan/);
+  const mirror = await fetch(fixture.url + '/api/turns').then(response => response.text());
+  assert.match(mirror, /\[question\].*\[answer\]/);
+  assert.doesNotMatch(mirror + JSON.stringify(store.turns(5)), /Busan|sunflower|What city/i);
+  assert.deepEqual(calls, [input, input]);
 });

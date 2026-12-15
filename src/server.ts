@@ -187,9 +187,11 @@ export function createApp(settings: Settings) {
           occurredAt: receivedAt, late: false, text, attachments: [], mentioned: false
         };
         if (drops) {
+          const prepared = await drops.prepare(event, receivedAt);
           const result = store.dropTransaction(() => {
-            drops.sweep(receivedAt);
-            return drops.run(event, receivedAt);
+            const at = now();
+            drops.sweep(at);
+            return drops.run(event, at, prepared);
           });
           return json(response, 200, { replies: result.replies.map(reply => reply.text), source: 'web',
             session: `${sessionId}.${sign(sessionId)}` });

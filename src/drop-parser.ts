@@ -1,3 +1,5 @@
+import { caseFold } from './case-fold.ts';
+
 export type Setup = { content: string; question?: string; answer?: string; opens?: number; zone?: string };
 const months = 'january february march april may june july august september october november december'.split(' ');
 const zones: Record<string, string> = {
@@ -43,7 +45,7 @@ function parseTime(text: string, now: number) {
   } catch { /* Invalid zone or ambiguous local time. */ }
 }
 
-export function parseSetup(text: string, now: number): Setup | undefined {
+export function parseSetup(text: string, now: number, freeForm = false): Setup | undefined {
   // Labels are delimiters only at the beginning or after whitespace/punctuation.
   const fields = [...text.matchAll(/(?:^|(?<=[\s.;|]))(keep|ask|question|answer|open[- ]after)\s*[:=]\s*/gi)];
   const setup: Setup = { content: text.trim() };
@@ -54,7 +56,7 @@ export function parseSetup(text: string, now: number): Setup | undefined {
       const label = field[1].toLowerCase().replace('question', 'ask').replace('open-after', 'open after');
       const next = fields[index + 1];
       let value = text.slice(field.index + field[0].length, next?.index).trim();
-      if (next) value = value.replace(/[;|]+$/, '').trim();
+      if (next) value = value.replace(label === 'answer' ? /(?:[;|]+|\.)$/ : /[;|]+$/, '').trim();
       if (!value || seen.has(label)) return;
       seen.add(label);
       if (label === 'keep') {
@@ -79,6 +81,57 @@ export function parseSetup(text: string, now: number): Setup | undefined {
     }
   }
   if (!setup.content || Boolean(setup.question) !== Boolean(setup.answer) ||
-      /(?:\b(?:ask\s+(?:him|her|them)|(?:the|correct) answer is|open\s+after|only after|not before)\b)/i.test(setup.content)) return;
+      /\b(?:open\s+after|only after|not before)\b/i.test(setup.content) ||
+      (!freeForm && /\b(?:ask\s+(?:him|her|them)|(?:the|correct) answer is)\b/i.test(setup.content))) return;
   return setup;
+}
+
+export const normalized = (value: string) => caseFold(value.normalize('NFKC')).replace(/\p{P}/gu, '').trim();
+export type Extractor = (text: string, signal: AbortSignal) => Promise<unknown>;
+
+const challenge = /\?(?=[\s"')”]|$)|\b(?:ask|answer|only if|if (?:he|she|they|you) (?:knows?|can|says?|guess(?:es)?)|(?:has to|have to|must|needs? to) (?:say|know|tell|name|answer|guess)|guess|secret word|hint|question)\b/i;
+
+function containsAnswer(text: string, answer: string) {
+  // Treat separators between alternatives as boundaries before stripping punctuation.
+  const words = normalized(text.replace(/[,;|/]/g, ' ')).replace(/\s+/g, ' ');
+  return (' ' + words + ' ').includes(' ' + answer + ' ');
+}
+
+function validate(text: string, value: unknown): Setup | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { content, question, answers } = value as Record<string, unknown>;
+  if (typeof content !== 'string' || !content.trim() || !text.includes(content.trim()) ||
+      typeof question !== 'string' || !normalized(question) || !Array.isArray(answers) || !answers.length) return;
+  const note = content.trim().replace(/[,;]$/, '').trim();
+  if (!note || /\b(?:(?:the |correct )?answer is|(?:has|have) to say|only if|ask (?:him|her|them))\b/i.test(note)) return;
+  const outside = text.replace(note, ' ');
+  if (containsAnswer(question, normalized(note))) return;
+  for (const option of answers) {
+    if (typeof option !== 'string' || /[\/\r\n\u0085\u2028\u2029]/u.test(option) || Array.from(option.trim()).length > 60) return;
+    const answer = normalized(option);
+    if (!answer || !containsAnswer(outside, answer) || containsAnswer(content, answer) || containsAnswer(question, answer)) return;
+  }
+  return { content: note, question: question.trim(), answer: answers.map(a => a.trim()).join(' / ') };
+}
+
+export async function prepareSetup(text: string, now: number, extract?: Extractor): Promise<Setup | undefined> {
+  if (!challenge.test(text)) return;
+  const base = parseSetup(text, now, true);
+  if (!base || base.question || !challenge.test(base.content)) return;
+  if (!extract) return base;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 4000);
+    });
+    const result = await Promise.race([extract(base.content, controller.signal), deadline]);
+    const gate = validate(base.content, result);
+    if (gate) return { ...base, ...gate };
+  } catch {
+    // Keep the original note and warn the sender.
+  } finally {
+    clearTimeout(timer);
+  }
+  return base;
 }

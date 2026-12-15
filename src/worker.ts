@@ -157,12 +157,14 @@ export class Worker {
   private async plan(job: Job) {
     const drops = this.store.drops;
     if (drops) {
+      const prepared = this.enabled && !this.store.stopQueued(job.event.chat.id, job.id)
+        ? await drops.prepare(job.event, this.now()) : undefined;
       this.store.dropTransaction(() => {
         const at = this.now();
         drops.sweep(at);
         const queuedStop = this.store.stopQueued(job.event.chat.id, job.id);
         const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
-        const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at) : { replies: [], input: undefined };
+        const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared) : { replies: [], input: undefined };
         job.plan = result.replies.map(reply => ({ kind: 'text', text: reply.text }));
         job.dropTurn = { input: result.input, replies: result.replies.map(reply => reply.publicText) };
         this.store.save(job);
@@ -301,7 +303,7 @@ export class Worker {
           name: error instanceof Error ? error.name : 'unknown'
         }));
         // Nothing reached Linq yet, so a lookup that timed out or hit a server error is safe to try again.
-        if (!job.dispatching && !definite && job.attempts < 3) {
+        if (!job.dispatching && !definite && job.attempts < 2) {
           job.availableAt = this.now() + 500 * 2 ** job.attempts;
           job.attempts++;
           this.store.save(job);

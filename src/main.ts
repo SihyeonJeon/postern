@@ -1,3 +1,4 @@
+import { dropExtractor } from './models.ts';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { LinqClient } from './linq.ts';
@@ -28,7 +29,8 @@ if (url && (url.protocol !== 'https:' || url.username || url.password || url.pat
   throw new Error('DUEL_PUBLIC_URL must be an HTTPS origin');
 }
 if (!customBrain && env.LINQ_SEND_ENABLED === 'true' && !url) throw new Error('DUEL_PUBLIC_URL is required');
-if (!customBrain) store.enableDrops({ key: dailyKey ?? randomBytes(32).toString('hex'), line, url: url?.origin, lineEnd });
+if (!customBrain) store.enableDrops({ key: dailyKey ?? randomBytes(32).toString('hex'), line, url: url?.origin, lineEnd,
+  extract: dropExtractor({ openai: env.OPENAI_API_KEY }) });
 const { server, worker } = createApp({
   store, brain: customBrain, client, line, sendEnabled: env.LINQ_SEND_ENABLED === 'true',
   webSessionKey: env.DUEL_WEB_SESSION_KEY, webhookSecret: env.LINQ_WEBHOOK_SECRET, reorderMs: Number(env.REORDER_MS ?? 150)

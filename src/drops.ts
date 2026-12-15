@@ -1,13 +1,12 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { dropCrypto } from './drop-crypto.ts';
-import { caseFold } from './case-fold.ts';
-import { parseSetup } from './drop-parser.ts';
-import type { Setup } from './drop-parser.ts';
+import { parseSetup, normalized, prepareSetup } from './drop-parser.ts';
+import type { Setup, Extractor } from './drop-parser.ts';
 import { handleKey } from './webhook.ts';
 import type { Event } from './types.ts';
 
-export const dropVersion = '1.0.0';
+export const dropVersion = '1.0.1';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = 'Postern here. Text me something to keep: a gift clue, a door code, a note.\nI hand it over once, only to the person who texts me your code. Add a question if only they should know the answer.';
@@ -25,7 +24,7 @@ type Drop = { code: string; id: string; owner: string; chat: string; source: Eve
 type Reply = { text: string; publicText: string };
 type Notice = { owner: string; chat: string; id: string; reply: Reply };
 type Result = { input?: string; replies: Reply[] };
-const normalized = (value: string) => caseFold(value.normalize('NFKC')).replace(/\p{P}/gu, '').trim();
+const noQuestion = 'No question set, so anyone with the code can open it. To add one: Ask: … Answer: …';
 const stamp = (at: number, timeZone = 'UTC') => new Intl.DateTimeFormat('en-GB', {
   timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
 }).format(at) + (timeZone === 'UTC' ? '' : ` (${timeZone})`);
@@ -34,7 +33,7 @@ export class Drops {
   private crypto;
   private vault = createHash('sha256').update(randomBytes(16).toString('hex')).digest();
   private db: DatabaseSync;
-  private config: { key: string; line: string; url?: string; lineEnd?: number };
+  private config: { key: string; line: string; url?: string; lineEnd?: number; extract?: Extractor };
   private queueNotice: (notice: Notice, now: number) => void;
 
   constructor(db: DatabaseSync, config: Drops['config'], queueNotice: Drops['queueNotice']) {
@@ -101,7 +100,19 @@ export class Drops {
     }
   }
 
-  run(event: Event, now: number): Result {
+  // Only a sender's new note may leave the process. Never hold a SQLite transaction across fetch.
+  async prepare(event: Event, now: number) {
+    if (event.kind !== 'message' || event.chat.group !== false || event.attachments.length || event.nonTextParts) return;
+    const text = event.text.trim();
+    if (/^(?:OPEN\s+\S+|STOP|START|MINE)$/i.test(text)) return;
+    const owner = event.source === 'web' ? event.chat.id : `linq:${handleKey(event.speaker.handle)}`;
+    const state = this.state(owner);
+    if (state.pending || state.stopped || (state.mutedUntil ?? 0) > now ||
+        (state.clarify && !/^keep\s*[:=]/i.test(text))) return;
+    return prepareSetup(text, now, this.config.extract);
+  }
+
+  run(event: Event, now: number, prepared?: Setup): Result {
     if (event.kind !== 'message' || event.chat.group !== false) return { replies: [] };
     const owner = event.source === 'web' ? event.chat.id : `linq:${handleKey(event.speaker.handle)}`;
     const state = this.state(owner);
@@ -249,7 +260,7 @@ export class Drops {
       save();
     } else {
       result.input = '[kept text]';
-      const setup = state.clarify && !/^keep\s*[:=]/i.test(text) ? undefined : parseSetup(text, now);
+      const setup = state.clarify && !/^keep\s*[:=]/i.test(text) ? undefined : prepared ?? parseSetup(text, now);
       const expiry = Math.min(now + week, this.config.lineEnd ?? Infinity);
       if (!setup || (setup.answer && (!setup.answer.split('/').every(option => normalized(option)) ||
           setup.answer.split('/').some(option => Array.from(option.trim()).length > 60 || /[\r\n\u0085\u2028\u2029]/u.test(option))))) {
@@ -281,8 +292,11 @@ export class Drops {
         if (event.source === 'linq') this.count('kept');
         const confirmation = (redacted: boolean) => `Kept as ${redacted ? '[code]' : code}. ` +
           (setup.question ? `Opens once for the right answer to “${redacted ? '[question]' : setup.question}”` : 'Opens once') +
+          (prepared?.answer ? ` (I'll accept: ${redacted ? '[answer]' : prepared.answer})` : '') +
           (setup.opens !== undefined ? `, not before ${stamp(setup.opens, setup.zone)}` : '') +
-          `. Expires ${stamp(expiry)}. Text MINE to see your drops, CANCEL ${redacted ? '[code]' : code} to delete.`;
+          (setup.question && !redacted && !prepared?.answer && setup.opens === undefined && /[.!?]$/.test(setup.question) ? '' : '.') +
+          ` Expires ${stamp(expiry)}. Text MINE to see your drops, CANCEL ${redacted ? '[code]' : code} to delete.` +
+          (setup.question ? '' : `\n${noQuestion}`);
         reply(confirmation(false), confirmation(true));
         const share = (redacted: boolean) => `I left something for you with Postern. Text OPEN ${redacted ? '[code]' : code} to ${redacted ? '[phone]' : this.config.line}` +
           (this.config.url ? `, or tap ${redacted ? '[link]/[code]' : `${this.config.url}/o/${code}`}` : '');

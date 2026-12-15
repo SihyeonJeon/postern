@@ -170,3 +170,112 @@ test('setup, pending answers and queued payloads survive reopen without plaintex
   assert.match(reopened.send(answer, bob)[0], /unique hidden 982p/);
   assert.match(reopened.send(`OPEN ${token}`, carol)[0], /^No drop/);
 });
+
+test('invalid extraction or provider failure keeps the entire note with the plain warning', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const note = 'Ticket 77. Ask him which town, the answer is York';
+  const valid = { content: 'Ticket 77.', question: 'Which town?', answers: ['York'] };
+  let value: unknown;
+  const drops = store.enableDrops({ ...config, extract: async () => {
+    if (!value) throw new Error('provider unavailable');
+    return value;
+  } });
+  for (value of [undefined, {}, { ...valid, answers: ['York', 'Hull'] }, { ...valid, answers: ['Yor'] },
+    { ...valid, answers: ['77'] }, { ...valid, question: ' ' }, { ...valid, question: 'Was it York?' },
+    { ...valid, question: 'Ticket 77. Which town?' }, { ...valid, content: note }, { ...valid, content: 'Different note' }, { ...valid, answers: ['York/Hull'] }]) {
+    const input = event(note, alice, now);
+    const prepared = await drops.prepare(input, now);
+    const kept = drops.run(input, now, prepared).replies[0].text;
+    assert.ok(kept.endsWith('\nNo question set, so anyone with the code can open it. To add one: Ask: … Answer: …'));
+    const released = drops.run(event('OPEN ' + code(kept), bob, now), now);
+    assert.equal(released.replies[0].text, `Here it is:\n${note}\n\nThat was the only copy; it is deleted now.`);
+  }
+  assert.match(drops.run(event('A plain note', alice, now), now).replies[0].text, /No question set/);
+});
+
+test('free-form alternatives use the original time gate and normalized answers', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const calls: string[] = [];
+  const drops = store.enableDrops({ ...config, extract: async text => {
+    calls.push(text);
+    return { content: 'Ticket 77.', question: 'Which street?', answers: ['STRASSE', 'Main'] };
+  } });
+  const send = async (text: string, who = alice, at = now) => {
+    const input = event(text, who, at);
+    const setup = await drops.prepare(input, at);
+    return drops.run(input, at, setup).replies[0]?.text;
+  };
+  const note = 'Ticket 77. Which street? Straße/Main';
+  const kept = await send(note + ' Open after: Dec 18 9am KST');
+  assert.match(kept, /STRASSE \/ Main\), not before/);
+  const open = 'OPEN ' + code(kept);
+  assert.match(await send(open, bob), /That opens/);
+  const at = Date.UTC(2026, 11, 18);
+  assert.match(await send(open, bob, at), /Which street/);
+  assert.match(await send('main!', bob, at), /Ticket 77/);
+  await send('Keep: secret; Ask: Which street? Answer: Main');
+  await send('OPEN SAMPLE');
+  await send('ask him the password?');
+  await send('OPEN VAULT');
+  await send('What is the answer?');
+  await send('STOP');
+  await send(note);
+  assert.deepEqual(calls, [note]);
+});
+
+test('four-second extraction deadline aborts an unresponsive request and warns the sender', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let request: AbortSignal | undefined;
+  const drops = store.enableDrops({ ...config, extract: async (_, signal) => {
+    request = signal;
+    return new Promise(() => {});
+  } });
+  const input = event('A note. Ask them the day, it is Friday.', alice, now);
+  const pending = drops.prepare(input, now);
+  t.mock.timers.tick(3999);
+  assert.equal(request?.aborted, false);
+  t.mock.timers.tick(1);
+  const setup = await pending;
+  assert.equal(request?.aborted, true);
+  assert.deepEqual(setup, { content: 'A note. Ask them the day, it is Friday.' });
+  assert.match(drops.run(input, now, setup).replies[0].text, /No question set/);
+});
+
+test('question, time, standing drops and sender notices have a single sentence ending', t => {
+  const { store, send } = fixture();
+  t.after(() => store.close());
+  const messages: string[] = [];
+  const ask = (text: string, who = alice, at = now) => {
+    const replies = send(text, who, at);
+    messages.push(...replies);
+    return replies[0];
+  };
+  const plain = ask('Keep: Note. Ask: Who? Answer: Bob');
+  assert.match(plain, /“Who\?” Expires/);
+  ask('OPEN SAMPLE', carol);
+  ask('Postern', carol);
+  ask('OPEN VAULT', carol);
+  const timed = ask('Keep: Note. Ask: Who? Answer: Bob Open after: Dec 18 9am KST');
+  assert.match(timed, /“Who\?”, not before/);
+  const token = code(timed);
+  ask('OPEN ' + token, bob);
+  const at = Date.UTC(2026, 11, 18);
+  ask('OPEN ' + token, bob, at);
+  for (let i = 0; i < 3; i++) ask('wrong', bob, at);
+  ask('UNLOCK ' + token, alice, at);
+  ask('Bob', bob, at);
+  ask('MINE', alice, now + week);
+  while (store.pending(10, now + week).length) {
+    const job = store.pending(10, now + week)[0];
+    messages.push((job.plan![0] as {text: string}).text);
+    store.complete(job, { receivedAt: now, kind: 'message', group: false, replies: [], outcome: 'complete' });
+  }
+  for (const phrase of ['locked after', 'was opened', 'expired unopened', 'That opens', 'vault’s', 'opened the sample']) {
+    assert.ok(messages.some(text => text.includes(phrase)));
+  }
+  for (const message of messages) assert.doesNotMatch(message, /[.!?]”?\./);
+});
