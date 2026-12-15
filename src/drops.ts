@@ -430,6 +430,9 @@ export class Drops {
               this.notice(drop, 'locked', now);
               image('locked');
               codeReply(copy.locked, code);
+            } else if (setup.wrongReply) {
+              const left = { tries: triesLeft(copy, 3 - tries), n: 3 - tries };
+              reply(format(copy['wrong-custom'], { ...left, text: setup.wrongReply }), format(copy['wrong-custom'], { ...left, text: '[hint]' }));
             } else reply(wrong(tries));
           }
         }
@@ -574,7 +577,8 @@ export class Drops {
             answers: redacted ? '[answer]' : options!.join(copy['answer-join'])
           }) : copy['wrapped-noquestion-sentence'],
           from: setup.from ? redacted ? '[name]' : setup.from : copy['from-anonymous'],
-          inside: setup.photo ? setup.content ? copy['inside-both'] : copy['inside-photo'] : '',
+          inside: (setup.photo ? setup.content ? copy['inside-both'] : copy['inside-photo'] : '') +
+            (setup.wrongReply ? format(copy['wrapped-wrong'], { text: redacted ? '[hint]' : setup.wrongReply }) : ''),
           schedule: setup.opens !== undefined ? format(copy['opens-after'], { stamp: stamp(copy, setup.opens, setup.zone) }) : '',
           stamp: stamp(copy, expiry), forward: line
         });

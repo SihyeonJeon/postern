@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.2 · 2026-12-15
+- Optional wrong-answer line: the sender can say what the recipient gets after a wrong answer (stored with the gift, sent by code with the tries left; rejected when it contains the answer). Probe 16/16, 60 fixtures 50/52 and 51/52 exact (duel/v1.3.1). 142 tests.
+
 ## 1.3.1 · 2026-12-15
 - Sender agent turns a described question into a direct one, keeps only the answer word (답은 모모야 → 모모), and fills question and answer from one message. Web tester talks to the agent in Korean when the sender writes Hangul. Luna on the 60 fixtures: 52/52 exact gifts, p95 1.46 s (duel/v1.3.1).
 

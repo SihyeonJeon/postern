@@ -776,7 +776,7 @@ test('Korean free text reaches one extraction call and labeled setup bypasses it
 });
 
 const proposal = { note: null, question: null, answers: null, from: null, anonymous: null, to: null,
-  open_after: null, action: 'update', reply: 'Private follow-up' };
+  open_after: null, wrong_reply: null, action: 'update', reply: 'Private follow-up' };
 
 function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
   const store = new MemoryStore();
@@ -901,4 +901,22 @@ test('agent timeout aborts at six seconds, falls back without another model call
   assert.equal(signal?.aborted, true);
   assert.equal(calls, 1);
   assert.match((await agentFixture(t).send('Ordinary note', new Error())).replies[0].text, /for anyone/);
+});
+
+test('sender can set a wrong-answer line; it never carries the answer', async t => {
+  const { send, drops } = agentFixture(t);
+  const leak = await send('Keep hi, ask Pet? Pip. If wrong say "nope, not Pip"',
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'nope, not Pip' });
+  assert.equal(drops.counts().kept, 0);
+  assert.doesNotMatch(leak.replies[0].text, /Wrapped/);
+  const gift = await send('Keep hi, ask Pet? Pip. If wrong say "Cold! Think fluffy"',
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'Cold! Think fluffy' });
+  assert.match(gift.replies[0].text, /If wrong: “Cold! Think fluffy”/);
+  assert.doesNotMatch(gift.replies[0].publicText, /fluffy/);
+  const open = (text: string) => { const e = event(text, bob, now); return drops.run(e, now).replies; };
+  open('OPEN ' + code(gift.replies[0].text));
+  const wrong = open('Rex');
+  assert.deepEqual(wrong.map(r => r.text), ['Cold! Think fluffy\n2 tries left.']);
+  assert.deepEqual(wrong.map(r => r.publicText), ['[hint]\n2 tries left.']);
+  assert.match(open('pip').map(r => r.text).join(' '), /hi/);
 });
