@@ -688,7 +688,7 @@ test('phone language follows each participant, including the opening receipt and
   const at = Date.UTC(2026, 11, 15, 8, 42);
   assert.equal(send('시작', alice, at)[0], greeting);
   assert.equal(send('START', korean, at)[0],
-    'Postern이에요 🎁 무엇을 누구에게 포장할지 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.');
+    'Postern이에요 🎁 누구에게 무엇을 포장할까요? 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.');
   const gift = step('오늘 저녁은 내가 살게. 질 문 ： 우리 처음 만난 곳? 정 답： 부산 / Busan', korean, at);
   const token = gift.replies[0].text.slice(0, 4);
   assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달해 주세요. 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL ${token}.`);
