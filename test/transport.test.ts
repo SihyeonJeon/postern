@@ -1073,7 +1073,7 @@ test('browser panes open a shared web drop with separate sessions and four phone
   const sender = await web('START');
   const kept = await web('Look under the piano. Ask: our first dog? Answer: Pip', sender.session);
   const token = /Wrapped as (\w{4})/.exec(kept.replies[0])![1];
-  assert.equal(kept.replies[1], 'Switch to the right box and send: UNWRAP ' + token);
+  assert.equal(kept.replies[1], 'In the Your friend box, send: UNWRAP ' + token);
   const friend = await web('OPEN ' + token);
   assert.notEqual(friend.session, sender.session);
   assert.equal(friend.replies[0], '[[img:/img/arrived.jpg]]');

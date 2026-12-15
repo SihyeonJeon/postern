@@ -309,7 +309,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <section id="tester">
       <h2>Try it in the browser</h2>
       <p class="muted">Photos work by iMessage only.</p>
-      <p class="muted">Leave a clue on the left, open it on the right. Browser drops never reach a phone.</p>
+      <p class="muted">Wrap a gift in the You box, then unwrap it in the Your friend box. Browser gifts never reach a phone.</p>
       <div class="pair">
         ${pane('sender', 'You', 'Send START.', 'Message')}
         ${pane('friend', 'Your friend', 'Send OPEN and the code, or OPEN SAMPLE.', 'OPEN code')}

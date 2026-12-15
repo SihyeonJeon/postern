@@ -17,7 +17,7 @@ const history = 30 * 24 * 3_600_000;
 const setupWindow = 180_000;
 const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTION|QUESTION|네|응|질문|시작)$/i;
 const commands = new Set(['start', 'stop', 'mine', 'none', 'open', 'cancel', 'unlock',
-  'ok', 'yes', 'question', 'give me the question', '네', '응', '질문', '시작']);
+  'ok', 'yes', 'question', 'give me the question', '네', '응', '질문', '시작', 'unwrap']);
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard'];

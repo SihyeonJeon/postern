@@ -63,8 +63,8 @@ export const en = {
   'vault-note': 'If you are reading this, tell us how.',
   'vault-wrong': 'Not it. Try again.',
   'vault-answer': 'Just the answer, please.',
-  'web-card': 'Switch to the right box and send: UNWRAP {CODE}',
-  'web-forward': 'Switch to the right box to open it as your friend.'
+  'web-card': 'In the Your friend box, send: UNWRAP {CODE}',
+  'web-forward': 'Open it as your friend in the Your friend box.'
 };
 
 export type Catalog = typeof en;

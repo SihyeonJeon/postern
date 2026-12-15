@@ -393,7 +393,7 @@ test('web notices precede UNLOCK and the invitation stays in the browser', t => 
     drops.run({ ...event(text, who, now), source: 'web' }, now).replies.map(r => r.text);
   const kept = web('Keep: Clue Ask: First pet? Answer: Rex');
   const token = code(kept[0]);
-  assert.equal(kept[1], 'Switch to the right box and send: UNWRAP ' + token);
+  assert.equal(kept[1], 'In the Your friend box, send: UNWRAP ' + token);
   web('OPEN ' + token, bob);
   for (let n = 0; n < 3; n++) web('wrong', bob);
   const replies = web('UNLOCK ' + token);
