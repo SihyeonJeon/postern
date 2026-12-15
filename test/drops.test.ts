@@ -351,7 +351,7 @@ test('normalized command answers are refused at setup', t => {
   const { store, send, drops } = fixture();
   t.after(() => store.close());
   for (const word of ['START', 'ｓｔｏｐ!', 'Mine', 'None', 'open', 'CANCEL', 'Pip / Unlock']) {
-    assert.deepEqual(send('Keep: Clue Ask: Pet? Answer: ' + word), ['Pick an answer that is not a Postern command word.']);
+    assert.deepEqual(send('Keep: Clue Ask: Pet? Answer: ' + word), ["Pick an answer that isn't a Postern command word."]);
   }
   assert.equal(drops.counts().kept, 0);
 });
@@ -426,7 +426,7 @@ test('a reserved phone drop survives restart and settles an interrupted send onc
   reopened.drops.settleRelease(result.releaseId, bob, 'accepted', now);
   const pending = reopened.store.pending(10, now);
   assert.equal(pending.length, 1);
-  assert.match((pending[0].plan![0] as { text: string }).text, /delivery was not confirmed/);
+  assert.match((pending[0].plan![0] as { text: string }).text, /delivery wasn't confirmed/);
   assert.equal(reopened.drops.counts().opened, 0);
   assert.match(reopened.send('OPEN ' + token, carol)[0], /^No drop/);
 });

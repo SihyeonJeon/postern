@@ -314,7 +314,7 @@ export class Drops {
       const options = setup?.answer?.split('/').map(option => option.trim());
       const invalid = options?.some(option => !normalized(option) || Array.from(option).length > 60 || /[\r\n\u0085\u2028\u2029]/u.test(option));
       if (options?.some(option => commands.has(normalized(option)))) {
-        reply('Pick an answer that is not a Postern command word.');
+        reply("Pick an answer that isn't a Postern command word.");
       } else if (!setup) {
         if (!state.clarify) {
           state.clarify = true;
@@ -389,7 +389,7 @@ export class Drops {
       this.count('opened');
       this.notice(drop, 'opened', `was opened ${stamp(now)}.`, now);
     } else {
-      this.notice(drop, 'uncertain', `may have been opened at ${stamp(now)}; delivery was not confirmed.`, now);
+      this.notice(drop, 'uncertain', `may have been opened at ${stamp(now)}; delivery wasn't confirmed.`, now);
     }
   }
 

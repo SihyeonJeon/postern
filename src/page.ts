@@ -275,7 +275,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
       <h2>Phone counts</h2>
       <p class="counts">${Object.entries(counts).map(([key, label]) =>
         `<span data-count="${key}">${stats[key as keyof typeof stats]}</span> ${label}`).join(labels.separator)}</p>
-      <p class="muted">Browser practice is not counted.</p>
+      <p class="muted">Browser practice isn't counted.</p>
     </section>
     <section id="turns">
       <h2>Last five phone turns (redacted)</h2>

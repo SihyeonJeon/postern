@@ -999,7 +999,7 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
     }
     const uncertain = scenario === 'timeout';
     await until(() => texts().some(text => text.startsWith(token + ' ')));
-    assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery was not confirmed\.$/ : /was opened/);
+    assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery wasn't confirmed\.$/ : /was opened/);
     assert.equal(drops.counts().opened, uncertain ? 0 : 1);
     await post('used', 'OPEN ' + token);
     await until(() => texts().at(-1)?.startsWith('No drop'));
