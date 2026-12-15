@@ -356,7 +356,9 @@ export class Drops {
             (setup.question ? `Opens once for “${redacted ? '[question]' : setup.question}” (answer: ${redacted ? '[answer]' : options!.join(' or ')}).`
               : 'Opens once, for anyone with the code.') +
             (setup.opens !== undefined ? ` Opens after ${stamp(setup.opens, setup.zone)}.` : '') +
-            ` Expires ${stamp(expiry)}.\nForward the next bubble, the one that starts “I left something”. MINE lists your drops, CANCEL ${token} deletes this one.`;
+            ` Expires ${stamp(expiry)}.\n` + (event.source === 'web' ? 'Switch to the right box to open it as your friend.'
+              : 'Forward the next bubble, the one that starts “I left something”.') +
+            ` MINE lists your drops, CANCEL ${token} deletes this one.`;
         };
         reply(confirmation(false), confirmation(true));
         reply(this.invitation(code, event.source, false), this.invitation(code, event.source, true));
