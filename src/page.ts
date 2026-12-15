@@ -229,7 +229,8 @@ function dropCta(line: string, code?: string, claim?: 'live' | number) {
     }
   }
   const label = code && !opened ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
-  const button = `<a class="start" href="${escape(uri)}">${live ? 'Unwrap in iMessage' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>`;
+  const button = `<a class="start${code ? ' wide' : ''}" href="${escape(uri)}">${live ? '🎁 Unwrap' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>` +
+    (live ? '<p class="hint">Messages opens with a short text ready. Hit send, and Postern asks you one question.</p>' : '');
   return `<div class="drop-cta">
     ${code ? button : `<div>${button}<p class="fallback">No iPhone here? <a href="#tester">Try it in the browser</a></p></div>`}
     <div class="drop-qr">
@@ -256,7 +257,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
     : `<h1>Postern</h1>
     <p class="pitch">Someone left you something with Postern.</p>`;
-  const header = `<header>
+  const header = `<header${code ? ' class="claim"' : ''}>
     ${heading}
     ${dropCta(line, code, claim)}
   </header>`;

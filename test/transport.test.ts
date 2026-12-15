@@ -851,7 +851,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(landing, new RegExp(`sms:\\+12025550100\\?&amp;body=%F0%9F%8E%81%20Unwrap%20${token}`));
   assert.match(landing, /role="img"/);
   assert.match(landing, /<h1>A gift is waiting for you<\/h1>/);
-  assert.match(landing, /Unwrap in iMessage/);
+  assert.match(landing, /🎁 Unwrap<\/a>/);
   const qr = qrcode(0, 'M');
   qr.addData(`sms:${line}?&body=${encodeURIComponent('🎁 Unwrap ' + token)}`);
   qr.make();
