@@ -280,9 +280,9 @@ export class Drops {
           .run(code, id, owner, event.chat.id, event.source, this.crypto.seal(setup, id), expiry);
         if (event.source === 'linq') this.count('kept');
         const confirmation = (redacted: boolean) => `Kept as ${redacted ? '[code]' : code}. ` +
-          (setup.question ? `Opens once for the right answer to: “${redacted ? '[question]' : setup.question}”.` : 'Opens once.') +
-          (setup.opens !== undefined ? ` Not before ${stamp(setup.opens, setup.zone)}.` : '') +
-          ` Expires ${stamp(expiry)}. Text MINE to see your drops, CANCEL ${redacted ? '[code]' : code} to delete.`;
+          (setup.question ? `Opens once for the right answer to “${redacted ? '[question]' : setup.question}”` : 'Opens once') +
+          (setup.opens !== undefined ? `, not before ${stamp(setup.opens, setup.zone)}` : '') +
+          `. Expires ${stamp(expiry)}. Text MINE to see your drops, CANCEL ${redacted ? '[code]' : code} to delete.`;
         reply(confirmation(false), confirmation(true));
         const share = (redacted: boolean) => `I left something for you with Postern. Text OPEN ${redacted ? '[code]' : code} to ${redacted ? '[phone]' : this.config.line}` +
           (this.config.url ? `, or tap ${redacted ? '[link]/[code]' : `${this.config.url}/o/${code}`}` : '');
@@ -308,7 +308,7 @@ export class Drops {
       if (drop.source === 'linq') this.count('opened');
       this.notice(drop, 'opened', `was opened ${stamp(now)}.`, now);
     }
-    const ending = drop ? ' That was the only copy; it is deleted now.' : '';
-    reply(`Here it is: “${content}”.${ending}`, `Here it is: “[kept text]”.${ending}`);
+    const ending = drop ? '\n\nThat was the only copy; it is deleted now.' : '';
+    reply(`Here it is:\n${content}${ending}`, `Here it is:\n[kept text]${ending}`);
   }
 }

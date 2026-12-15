@@ -47,7 +47,7 @@ test('START and one follow-up produce two bubbles, and a bare lowercase code bur
   assert.equal(kept.length, 2);
   assert.equal(kept[1], `I left something for you with Postern. Text OPEN ${token} to ${line}, or tap https://example.test/o/${token}`);
   assert.deepEqual(send(token.toLowerCase(), bob), [
-    'Here it is: “The gift is under the stairs”. That was the only copy; it is deleted now.'
+    'Here it is:\nThe gift is under the stairs\n\nThat was the only copy; it is deleted now.'
   ]);
   assert.match(send(`OPEN ${token}`, carol)[0], /^No drop/);
   assert.equal(drops.counts().opened, 1);
