@@ -15,6 +15,7 @@ const escape = (value: string | number) => String(value).replace(/[&<>"']/g, ch 
 export async function pageAsset(path: string, response: ServerResponse) {
   const type = path === '/page.css' || path === '/fonts/pretendardvariable-dynamic-subset.css' ? 'text/css; charset=utf-8'
     : path === '/page.js' ? 'text/javascript; charset=utf-8'
+    : /^\/img\/(?:arrived|unwrapped|locked|opened)\.jpg$/.test(path) ? 'image/jpeg'
     : /^\/fonts\/(?:JetBrainsMono-(?:Regular|Bold)|woff2-dynamic-subset\/PretendardVariable\.subset\.\d{1,3})\.woff2$/.test(path) ? 'font/woff2'
     : /^\/fonts\/LICENSE-(?:Pretendard|JetBrainsMono)\.txt$/.test(path) || path === '/CHANGELOG.md' ? 'text/plain; charset=utf-8'
     : null;
@@ -121,14 +122,14 @@ export function page(line: string, stats: Counts, version: string, breach: Retur
 `);
 }
 
-function documentPage(name: string, clientCopy: string, content: string) {
+function documentPage(name: string, clientCopy: string, content: string, meta = '') {
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${name}</title>
-  <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css">
+${meta}  <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css">
   <link rel="stylesheet" href="/page.css?v=${dropVersion}">
   <script type="application/json" id="page-copy">${clientCopy}</script>
   <script src="/page.js?v=${dropVersion}" defer></script>
@@ -247,7 +248,17 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
       : 'Leave a gift clue or a note with Postern.<br>It opens once, for the friend who texts your code and answers your question.'}</p>
     ${dropCta(line, code)}
   </header>`;
-  if (code) return documentPage('Postern', clientCopy, header);
+  if (code) {
+    const base = process.env.DUEL_PUBLIC_URL || '';
+    const meta = `  <meta property="og:title" content="A gift is waiting for you">
+  <meta property="og:description" content="Someone left you something with Postern. Tap to unwrap it in iMessage.">
+  <meta property="og:image" content="${escape(base)}/img/arrived.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="800">
+  <meta name="twitter:card" content="summary_large_image">
+`;
+    return documentPage('A gift is waiting for you', clientCopy, header, meta);
+  }
   const counts = {
     kept: 'drops kept', opened: 'opened', locked: 'locked', expired: 'expired'
   } as const;
