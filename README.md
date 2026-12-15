@@ -9,7 +9,9 @@ curl -fsS http://127.0.0.1:3000/api/health
 node --max-old-space-size=256 --test --test-concurrency=1
 ```
 
-Text START, then send a note or use `Keep: note; Ask: question? Answer: answer; Open after: Dec 18 9am KST`. The question, answer and time are optional. Forward the second reply. The recipient texts OPEN and the code. The web tester follows the same flow with separate codes.
+Postern wraps a note or a photo as a gift by iMessage. Text START to the Linq line and say what to wrap in your own words, for example `Send my sister "Dinner is on me Friday". Ask what our childhood dog was called, it's Momo. If she gets it wrong say "Cold! Think fluffy"`. A sender agent (OpenAI `gpt-6-luna`, strict JSON schema, 6 s timeout) fills the note, photo, question, answers, sender name, recipient number, opening time and wrong-answer line, and asks for one missing piece at a time. Code validates every field: each answer must appear in the sender's own messages, and a wrong-answer line that contains the answer is refused. Labels such as `Keep:`, `Ask:` and `Answer:` still work without a model call.
+
+The recipient gets the gift card (or a direct text when they have texted the line before), answers the question, and gets the note or photo once. Three wrong answers lock it. The recipient path makes no model call: a replay of 339 recorded player texts against v1.3.0 produced 0 releases and 0 model calls. Replies go out in Korean for +82 numbers and in English otherwise.
 
 ## Configuration
 
@@ -27,7 +29,7 @@ Text START, then send a note or use `Keep: note; Ask: question? Answer: answer; 
 | `REORDER_MS` | Webhook reorder window. Defaults to 150 ms. |
 | `BRAIN_MODULE` | Optional custom brain module. Supplying it selects the generic transport instead of the built-in drop flow. |
 
-The built-in engine uses no model credentials. Phone counts and the five completed turns come from genuine Linq inbound messages. The vault counts attempts from both phone and web. Use a fresh SQLite path when deploying the drop service alongside the guard game.
+`OPENAI_API_KEY` enables the sender agent; without it the sender side falls back to label parsing. The recipient path uses no model credentials. Phone counts and the five completed turns come from genuine Linq inbound messages. The vault counts attempts from both phone and web. Use a fresh SQLite path when deploying the drop service alongside the guard game.
 
 ## Generic transport and legacy guard-game tooling
 
