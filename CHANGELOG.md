@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1 · 2026-12-15
+- Sender agent turns a described question into a direct one, keeps only the answer word (답은 모모야 → 모모), and fills question and answer from one message. Web tester talks to the agent in Korean when the sender writes Hangul. Luna on the 60 fixtures: 52/52 exact gifts, p95 1.46 s (duel/v1.3.1).
+
 ## 1.3.0
 
 - Tell Postern what to wrap in English or Korean over one or more messages. A sender agent asks for missing details. Drafts expire after 30 minutes of inactivity.

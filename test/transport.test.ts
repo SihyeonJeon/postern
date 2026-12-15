@@ -1355,7 +1355,7 @@ test('Postern home and claims serve WebP heroes, Fredoka and the scoped light la
   assert.match(opened, /unwrapped\.webp.*>\s*<h1>This gift was unwrapped<\/h1>/);
 });
 
-test('phone agent follow-ups stay private in /api/turns and web drafts use English', async t => {
+test('phone agent follow-ups stay private in /api/turns and web drafts follow Hangul text', async t => {
   const store = new MemoryStore();
   const seen: string[] = [];
   store.enableDrops({ key: 'test', line, agent: async input => {
@@ -1378,5 +1378,5 @@ test('phone agent follow-ups stay private in /api/turns and web drafts use Engli
   });
   assert.equal((await blank()).status, 400);
   assert.equal((await blank(body.session)).status, 200);
-  assert.deepEqual(seen, ['en', 'en', 'en']);
+  assert.deepEqual(seen, ['en', 'ko', 'ko']);
 });

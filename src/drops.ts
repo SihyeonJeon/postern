@@ -252,7 +252,9 @@ export class Drops {
           Array.from(labeled.content).length <= 500 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
-      const language = event.source === 'web' || catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
+      const language = event.source === 'web'
+        ? (/[\uac00-\ud7a3]/u.test([...draft?.messages ?? [], text].join(' ')) ? 'ko' : 'en')
+        : catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
       const response = await askAgent(this.config.agent, agentInput(draft, language, now, text, photo));
       if (response) return response;
     }
