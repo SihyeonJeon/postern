@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Tell Postern what to wrap in English or Korean over one or more messages. A sender agent asks for missing details. Drafts expire after 30 minutes of inactivity.
+- Complete labeled gifts skip the model. Recipient commands and guesses stay local. The public mirror shows agent follow-ups as `[reply]`.
+- Postern checks answers against the sender’s own words before wrapping. If the model fails or takes more than six seconds, the previous parser handles that message.
+
 ## 1.2.0
 
 - Phone numbers starting with +82 receive Korean replies where translations are available. The browser tester stays in English.

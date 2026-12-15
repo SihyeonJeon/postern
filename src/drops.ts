@@ -3,28 +3,31 @@ import type { DatabaseSync } from 'node:sqlite';
 import { dropCrypto } from './drop-crypto.ts';
 import { invalidDestination, phone, parseSetup, normalized, prepareSetup } from './drop-parser.ts';
 import type { Prepared, Extractor } from './drop-parser.ts';
+import { agentInput, applyProposal, askAgent, commands } from './drop-agent.ts';
+import type { Draft, Proposal, SenderAgent } from './drop-agent.ts';
 import { handleKey } from './webhook.ts';
 import type { Event, OutboundAction } from './types.ts';
 
 import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
-export const dropVersion = '1.2.0';
+export const dropVersion = '1.3.0';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = en.greeting;
 const history = 30 * 24 * 3_600_000;
-const setupWindow = 180_000;
+const setupWindow = 30 * 60_000;
+const bareCode = new RegExp(`^(?:[${alphabet}]{4}|SAMPLE|VAULT)$`, 'i');
+const manageCode = new RegExp(`^(CANCEL|UNLOCK)\\s+(${codePattern})$`);
+const openCode = /^(?:OPEN|UNWRAP|열기)\s+(\S+)$/u;
 const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTION|QUESTION|네|응|질문|시작)$/i;
-const commands = new Set(['start', 'stop', 'mine', 'none', 'open', 'cancel', 'unlock',
-  'ok', 'yes', 'question', 'give me the question', '네', '응', '질문', '시작', 'unwrap']);
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard'];
 type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
-type Gift = Prepared & { photo?: string };
+type Gift = Draft;
 type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' } };
 type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened';
 type Notice = { owner: string; chat: string; id: string; plan: OutboundAction[] };
@@ -41,7 +44,7 @@ export class Drops {
   private crypto;
   private vault = createHash('sha256').update(randomBytes(16).toString('hex')).digest();
   private db: DatabaseSync;
-  private config: { key: string; line: string; url?: string; lineEnd?: number; extract?: Extractor };
+  private config: { key: string; line: string; url?: string; lineEnd?: number; agent?: SenderAgent; extract?: Extractor };
   private queueNotice: (notice: Notice, now: number) => void;
 
   constructor(db: DatabaseSync, config: Drops['config'], queueNotice: Drops['queueNotice']) {
@@ -191,6 +194,10 @@ export class Drops {
     }
   }
 
+  hasDraft(owner: string, now: number) {
+    return Boolean(this.db.prepare('SELECT 1 FROM drop_drafts WHERE owner = ? AND expiry > ?').get(owner, now));
+  }
+
   private draft(owner: string, now: number) {
     const row = this.db.prepare('SELECT sealed, expiry FROM drop_drafts WHERE owner = ? AND expiry > ?').get(owner, now);
     if (row) return { setup: this.crypto.open<Gift>(String(row.sealed), owner), expiry: Number(row.expiry) };
@@ -221,20 +228,39 @@ export class Drops {
     }
   }
 
-  // Only a sender's new note may leave the process. Never hold a SQLite transaction across fetch.
+  // Route before making any request. Recipient guesses must stay local.
   async prepare(event: Event, now: number) {
-    if (event.kind !== 'message' || event.chat.group !== false || !event.text.trim()) return;
+    if (event.kind !== 'message' || event.chat.group !== false) return;
     const text = event.text.trim();
-    if (/^(?:(?:🎁\s*)?(?:OPEN|UNWRAP|열기)\s+\S+|STOP|START|시작|MINE|NONE)$/i.test(text)) return;
     const owner = event.source === 'web' ? event.chat.id : `linq:${handleKey(event.speaker.handle)}`;
     const state = this.state(owner);
+    if (state.pending || state.stopped || (state.mutedUntil ?? 0) > now) return;
     const draft = this.draft(owner, now)?.setup;
-    if (draft?.needsAnswer || (draft?.question && !draft.answer) || state.pending || state.stopped || (state.mutedUntil ?? 0) > now ||
-        (state.clarify && !/^keep\s*[:=]/i.test(text))) return;
-    return prepareSetup(text, now, directReply.test(text) ? undefined : this.config.extract);
+    const photo = Boolean(event.attachments.length || event.nonTextParts);
+    const answering = draft?.needsAnswer || (draft?.question && !draft.answer);
+    if (!photo) {
+      const upper = text.toUpperCase();
+      const command = upper.replace(/^🎁\s*/u, '');
+      if ((!text && !draft) || upper === 'STOP' || upper === 'MINE' || command === 'START' || command === '시작' ||
+          manageCode.test(upper) || openCode.test(command) || (!draft && !state.clarify && bareCode.test(command)) ||
+          (answering && upper === 'NONE') ||
+          (event.source === 'linq' && directReply.test(text) && this.latest(event.speaker.handle, now))) return;
+    }
+    if (this.config.agent) {
+      const labeled = parseSetup(text, now);
+      if (labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
+          Array.from(labeled.content).length <= 500 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
+          labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
+            Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
+      const language = event.source === 'web' || catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
+      const response = await askAgent(this.config.agent, agentInput(draft, language, now, text, photo));
+      if (response) return response;
+    }
+    if (answering || !text || (state.clarify && !/^keep\s*[:=]/i.test(text))) return;
+    return prepareSetup(text, now, this.config.agent || directReply.test(text) ? undefined : this.config.extract);
   }
 
-  run(event: Event, now: number, prepared?: Prepared, photo?: Photo): Result {
+  run(event: Event, now: number, prepared?: Prepared | Proposal, photo?: Photo): Result {
     if (event.kind !== 'message') return { replies: [] };
     if (event.source === 'linq') this.remember(event.speaker.handle);
     if (event.chat.group !== false) return { replies: [] };
@@ -300,9 +326,9 @@ export class Drops {
 
     // An explicit command can leave an answer step. A bare token while pending is an answer.
     const command = directCode ? 'OPEN ' + directCode : hasAttachment ? '' : upper.replace(/^🎁\s*/u, '');
-    const open = (state.pending ? new RegExp(`^(?:OPEN|UNWRAP|열기)\\s+(${codePattern})$`) : /^(?:OPEN|UNWRAP|열기)\s+(\S+)$/u).exec(command);
-    const manage = new RegExp(`^(CANCEL|UNLOCK)\\s+(${codePattern})$`).exec(hasAttachment ? '' : upper);
-    const bare = !draft && !state.pending && !state.clarify && new RegExp(`^(?:[${alphabet}]{4}|SAMPLE|VAULT)$`, 'i').test(command);
+    const open = (state.pending ? new RegExp(`^(?:OPEN|UNWRAP|열기)\\s+(${codePattern})$`) : openCode).exec(command);
+    const manage = manageCode.exec(hasAttachment ? '' : upper);
+    const bare = !draft && !state.pending && !state.clarify && bareCode.test(command);
     if (open || bare) {
       if (draft) clearDraft();
       const code = open?.[1] ?? command;
@@ -412,13 +438,35 @@ export class Drops {
       const answering = previous?.needsAnswer || (previous?.question && !previous.answer);
       result.input = photo ? '[photo]' : answering ? '[answer]' : '[kept text]';
       let setup: Gift | undefined;
-      if (!answering && invalidDestination(text)) {
+      if (draft) this.db.prepare('UPDATE drop_drafts SET expiry = ? WHERE owner = ?').run(now + setupWindow, owner);
+      const proposal = prepared && 'proposal' in prepared ? prepared : undefined;
+      const update = proposal && applyProposal(proposal.proposal, previous, text, Boolean(photo), now, this.config.lineEnd);
+      if (update === 'invalid-number' || (!answering && invalidDestination(text))) {
         result.input += ' To: [phone]';
         reply(copy['invalid-number']);
         return result;
       }
       const none = upper === 'NONE' && Boolean(previous || photo);
-      if (none) {
+      if (proposal && !update) {
+        reply(!previous?.content && !previous?.photo ? copy['needs-content'] :
+          answering ? copy['ask-answer'] : previous.photo && !previous.question ? copy['photo-received'] : copy.clarify);
+        return result;
+      }
+      if (update) {
+        if (update.action === 'discard' || update.action === 'other') {
+          if (update.action === 'discard') clearDraft();
+          else if (previous) {
+            previous.messages = update.gift.messages;
+            this.db.prepare('UPDATE drop_drafts SET sealed = ? WHERE owner = ?').run(this.crypto.seal(previous, owner), owner);
+          }
+          if (update.reply.trim()) reply(update.reply, '[reply]');
+          return result;
+        }
+        setup = update.gift;
+      } else if (prepared && 'content' in prepared && prepared.question && prepared.answer) {
+        setup = { ...previous, ...prepared, content: prepared.content || previous?.content || '' };
+        delete setup.needsAnswer;
+      } else if (none) {
         setup = { ...previous, content: previous?.content ?? '' };
         delete setup.question;
         delete setup.answer;
@@ -431,7 +479,8 @@ export class Drops {
           clearDraft();
         } else setup = { ...previous, answer: text };
       } else {
-        const parsed = state.clarify && !/^keep\s*[:=]/i.test(text) ? undefined : prepared ?? parseSetup(text, now);
+        const parsed = state.clarify && !/^keep\s*[:=]/i.test(text) ? undefined :
+          prepared && 'content' in prepared ? prepared : parseSetup(text, now);
         if (parsed) {
           setup = { ...previous, ...parsed, content: parsed.content || previous?.content || '' };
           if (parsed.question && !parsed.answer) delete setup.answer;
@@ -453,12 +502,13 @@ export class Drops {
             .run(code, value.photo, owner);
         }
       };
-      const saveDraft = (value: Gift, timeout: number) => {
+      const saveDraft = (value: Gift) => {
+        if (!update) value.messages = [...previous?.messages ?? [], text];
         delete state.clarify;
         save();
         this.db.prepare(`INSERT INTO drop_drafts VALUES (?, ?, ?) ON CONFLICT(owner)
           DO UPDATE SET sealed = excluded.sealed, expiry = excluded.expiry`)
-          .run(owner, this.crypto.seal(value, owner), Math.min(draft?.expiry ?? Infinity, now + timeout));
+          .run(owner, this.crypto.seal(value, owner), now + setupWindow);
         savePhoto(value);
       };
       const defaultExpiry = setup?.opens === undefined ? now + week : Math.max(now + week, setup.opens + 72 * hour);
@@ -480,20 +530,24 @@ export class Drops {
       else if (setup.opens !== undefined && setup.opens >= expiry) {
         reply(format(copy['too-late'], { stamp: stamp(copy, expiry - 60_000) }));
       } else if (expiry <= now) reply(copy['ended']);
-      else if (setup.needsAnswer || (setup.question && (!setup.answer || invalid))) {
+      else if (update?.action === 'update') {
+        saveDraft(setup);
+        reply(update.reply, '[reply]');
+      } else if (setup.needsAnswer || (setup.question && (!setup.answer || invalid))) {
         delete setup.answer;
-        saveDraft(setup, setup.photo || !setup.content ? setupWindow : 600_000);
+        saveDraft(setup);
         if (swapped) reply(copy['photo-swapped']);
         reply(copy['ask-answer']);
       } else if (!setup.content && !setup.photo) {
-        saveDraft(setup, setupWindow);
+        saveDraft(setup);
         reply(copy['needs-content']);
-      } else if (setup.photo && !setup.question && !none) {
-        saveDraft(setup, setupWindow);
+      } else if (setup.photo && !setup.question && !none && !update) {
+        saveDraft(setup);
         reply(swapped ? copy['photo-swapped'] : copy['photo-received']);
       } else {
         delete state.clarify;
         save();
+        delete setup.messages;
         const codeSpace = alphabet.length ** 4;
         if (Number(this.db.prepare('SELECT count(*) AS n FROM drop_codes').get()!.n) >= codeSpace) {
           reply(copy['full']);

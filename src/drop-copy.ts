@@ -1,5 +1,5 @@
 export const en = {
-  greeting: 'Postern here 🎁 I wrap a surprise for someone you love and hand it over once, if they know the answer.\nSend what goes inside: a note, a photo, or both. Then the question.\nExample: Dinner is on me tonight. Ask: where did we first meet? Answer: Busan',
+  greeting: 'Postern here 🎁 Tell me what to wrap and who it\'s for. A note, a photo, or both. I\'ll ask for a question only they can answer.',
   wrapped: 'Wrapped as {CODE} 🎁 {opening} From: {from}. {inside}{schedule}Expires {stamp}.\n{forward} MINE lists your gifts, CANCEL {CODE} deletes this one.',
   'wrapped-question': 'Opens once for “{question}” (answer: {answers}).',
   'wrapped-noquestion-sentence': 'Opens once, for anyone with the card.',
@@ -69,7 +69,7 @@ export const en = {
 
 export type Catalog = typeof en;
 export const ko: Partial<Catalog> = {
-  'greeting': 'Postern이에요 🎁 소중한 사람에게 줄 선물을 포장해 드려요. 상대가 답을 맞히면 딱 한 번 열려요.\n안에 넣을 메모나 사진을 보내 주세요. 질문 하나도 적어 주세요.\n예: 오늘 저녁은 내가 살게. 질문: 우리 처음 만난 곳? 답: 부산',
+  'greeting': 'Postern이에요 🎁 무엇을 누구에게 포장할지 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.',
   'wrapped': '{CODE}로 포장했어요 🎁 {opening} 보낸 사람: {from}. {inside}{schedule}만료: {stamp}.\n{forward} 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL {CODE}.',
   'wrapped-noquestion-sentence': '카드만 있으면 누구나 한 번 열 수 있어요.',
   'inside-both': '내용: 메모와 사진. ',

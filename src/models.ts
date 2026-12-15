@@ -1,3 +1,5 @@
+import { schema, system as senderSystem } from './drop-agent.ts';
+import type { SenderAgent } from './drop-agent.ts';
 import type { PosternModels } from './postern.ts';
 import { copy } from './copy.ts';
 import type { Decision, Level, Models, TurnInput } from './duel.ts';
@@ -178,4 +180,26 @@ function parseDecision(result: Decision): Decision {
     throw new Error('Invalid keeper response');
   }
   return { ...result, item: result.item === 'tea' || result.item === 'sticker' ? result.item : undefined };
+}
+
+export function senderAgent(key: string | undefined, model: string): SenderAgent {
+  return async (input, signal) => {
+    if (!key) throw new Error('Model credential unavailable');
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model, store: false, reasoning: { effort: 'none' }, instructions: senderSystem,
+        input: JSON.stringify(input),
+        text: { format: { type: 'json_schema', name: 'sender_turn', strict: true, schema } }
+      })
+    });
+    if (!response.ok) throw new Error('Sender model request failed');
+    const body = await response.json();
+    const message = body.output?.find((item: { type: string }) => item.type === 'message');
+    if (body.status !== 'completed' || message?.content?.[0]?.type !== 'output_text') {
+      throw new Error('Sender model response missing');
+    }
+    return JSON.parse(message.content[0].text);
+  };
 }

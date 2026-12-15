@@ -163,7 +163,7 @@ export function createApp(settings: Settings) {
       try {
         const input = parse(await rawBody(request));
         const text = (input as { text?: unknown } | null)?.text;
-        if (typeof text !== 'string' || !text.trim() || text.length > 10_000) throw new BadRequest(400);
+        if (typeof text !== 'string' || text.length > 10_000) throw new BadRequest(400);
         const id = randomUUID();
         const supplied = (input as { session?: unknown } | null)?.session;
         let sessionId = id;
@@ -174,6 +174,7 @@ export function createApp(settings: Settings) {
           sessionId = candidate;
         }
         const session = `web:${sessionId}`;
+        if (!text.trim() && !drops?.hasDraft(session, receivedAt)) throw new BadRequest(400);
         if (useSession) {
           if (webLocks.has(session)) return json(response, 429, { error: copy.web.wait });
           const day = String(dailyNumber(receivedAt));

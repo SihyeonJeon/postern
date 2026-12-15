@@ -330,7 +330,7 @@ test('shed condition waits for Rex or NONE, without passing the follow-up to the
   assert.deepEqual(calls, [note, note]);
 });
 
-test('drafts expire at ten minutes and commands cancel them', t => {
+test('drafts expire at thirty minutes and commands cancel them', t => {
   const { store, send, keep } = fixture();
   t.after(() => store.close());
   assert.deepEqual(send('Keep: definitely a note; Ask: Which dog?'), [prompt]);
@@ -343,9 +343,9 @@ test('drafts expire at ten minutes and commands cancel them', t => {
     assert.match(send('New note')[0], /for anyone with the card/);
   }
   assert.deepEqual(send(setup), [prompt]);
-  assert.match(send('Rex', alice, now + 600_000)[0], /for anyone with the card/);
+  assert.match(send('Rex', alice, now + 1_800_000)[0], /for anyone with the card/);
   assert.deepEqual(send(setup), [prompt]);
-  assert.match(send('Bori', alice, now + 599_999)[0], /answer: Bori/);
+  assert.match(send('Bori', alice, now + 1_799_999)[0], /answer: Bori/);
   const token = keep('Keep: Next. Ask: Where? Answer: Here / There');
   assert.match(send('MINE')[0], new RegExp('OPEN ' + token));
 });
@@ -550,7 +550,7 @@ test('encrypted photo survives reopen and is removed on cancel, expiry, timeout,
   f.drops.sweep(now + week);
   assert.equal(count(), 0);
   add();
-  f.drops.sweep(now + 180_000);
+  f.drops.sweep(now + 1_800_000);
   assert.equal(count(), 0);
   add();
   f.send('STOP');
@@ -688,7 +688,7 @@ test('phone language follows each participant, including the opening receipt and
   const at = Date.UTC(2026, 11, 15, 8, 42);
   assert.equal(send('시작', alice, at)[0], greeting);
   assert.equal(send('START', korean, at)[0],
-    'Postern이에요 🎁 소중한 사람에게 줄 선물을 포장해 드려요. 상대가 답을 맞히면 딱 한 번 열려요.\n안에 넣을 메모나 사진을 보내 주세요. 질문 하나도 적어 주세요.\n예: 오늘 저녁은 내가 살게. 질문: 우리 처음 만난 곳? 답: 부산');
+    'Postern이에요 🎁 무엇을 누구에게 포장할지 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.');
   const gift = step('오늘 저녁은 내가 살게. 질 문 ： 우리 처음 만난 곳? 정 답： 부산 / Busan', korean, at);
   const token = gift.replies[0].text.slice(0, 4);
   assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달해 주세요. 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL ${token}.`);
@@ -773,4 +773,132 @@ test('Korean free text reaches one extraction call and labeled setup bypasses it
   assert.match(drops.run(plain, now, setup).replies[0].text, /“우리 처음 만난 곳\?”의 답\(부산\)/);
   await drops.prepare(event(note + ' 질문: ' + question + ' 답: 부산', korean, now), now);
   assert.deepEqual(calls, [plain.text]);
+});
+
+const proposal = { note: null, question: null, answers: null, from: null, anonymous: null, to: null,
+  open_after: null, action: 'update', reply: 'Private follow-up' };
+
+function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const inputs: Parameters<import('../src/drop-agent.ts').SenderAgent>[0][] = [];
+  let response: unknown;
+  const drops = store.enableDrops({ ...config, lineEnd, agent: async input => {
+    inputs.push(input);
+    if (response instanceof Error) throw response;
+    return response;
+  } });
+  async function send(text: string, patch: object = {}, who = alice, at = now, photo = false) {
+    response = patch instanceof Error ? patch : { ...proposal, ...patch };
+    const e = event(text, who, at, { attachments: photo });
+    return drops.run(e, at, await drops.prepare(e, at), photo ? firstPhoto : undefined);
+  }
+  return { send, inputs, drops };
+}
+
+test('agent gets text and flags only, remembers four turns and validates older sender text locally', async t => {
+  const { send, inputs } = agentFixture(t);
+  await send('정답 Ｓtraße!', {}, korean);
+  await send('', {}, korean, now, true);
+  for (const text of ['메모', '변경', '문의']) await send(text, { note: '메모' }, korean);
+  const gift = await send('질문은 길 이름?', { action: 'wrap', question: '길 이름?', answers: ['STRASSE'] }, korean);
+  assert.match(gift.replies[0].text, /STRASSE/);
+  assert.doesNotMatch(gift.replies[0].publicText, /STRASSE|길 이름/);
+  assert.equal(inputs[1].photo_attached, true);
+  assert.equal(inputs[5].draft.photo, true);
+  assert.equal(inputs[5].language, 'ko');
+  assert.equal(inputs[5].zone, 'Asia/Seoul');
+  assert.equal(inputs[5].local_time, '2026-12-14T09:00:00+09:00');
+  assert.deepEqual(inputs[5].messages, ['', '메모', '변경', '문의']);
+  assert.ok(!JSON.stringify(inputs).includes(firstPhoto.data));
+  assert.doesNotMatch(JSON.stringify(inputs), /https:|Private follow-up/);
+  assert.equal(gift.replies.length, 2);
+  await send('Next note');
+  assert.equal(inputs.at(-1)!.zone, 'UTC');
+});
+
+test('agent rejects invalid changes atomically and only accepts grounded answers', async t => {
+  const { send, inputs, drops } = agentFixture(t, now + week);
+  const first = await send('Keep my note and ask Pet?', { note: 'my note', question: 'Pet?' });
+  assert.deepEqual(first.replies, [{ text: proposal.reply, publicText: '[reply]' }]);
+  const invalid = [{ answers: ['invented'] }, { answers: ['Pip', 'fake'] }, { answers: ['시작'] },
+    { answers: ['ＯＫ!'] }, { note: 'a'.repeat(501) }, { open_after: '2026-12-21T00:00:00Z' },
+    { open_after: '2026-12-16T07:00' }, { open_after: '2026-02-30T07:00:00Z' },
+    { reply: 'x'.repeat(281) }, { extra: 'field' }, { answers: [] }];
+  for (const patch of invalid) {
+    const result = await send('Pip, 시작, OK!', { action: 'wrap', note: 'altered', answers: ['Pip'], ...patch });
+    assert.deepEqual(result.replies.map(r => r.text), [prompt]);
+    assert.equal(inputs.at(-1)!.draft.note, 'my note');
+    assert.equal(inputs.at(-1)!.draft.answers, null);
+  }
+  assert.match((await send('text 12', { to: '12' })).replies[0].text, /number looks off/);
+  assert.equal(drops.counts().kept, 0);
+  const wrapped = await send('P.I.P!', { action: 'wrap', answers: ['pip'], open_after: '2026-12-16T07:00:00.000Z' });
+  assert.match(wrapped.replies[0].text, /Pet.*answer: pip.*Opens after 16 Dec/);
+  assert.deepEqual(inputs.at(-1)!.messages, ['Keep my note and ask Pet?']);
+});
+
+test('sender controls, complete labels, pending direct gifts and recipient answers stay local', async t => {
+  const { send, inputs, drops } = agentFixture(t);
+  for (const cmd of ['', 'STOP', 'START', '시작', 'MINE', 'CANCEL AAAA', 'UNLOCK AAAA', '🎁 BBBB',
+    'OPEN ABCD', 'UNWRAP ABCD', '열기 ABCD']) await send(cmd);
+  await send('START', {}, bob);
+  const labeled = await send('My note. Ask: Pet? Answer: Pip');
+  assert.match(labeled.replies[0].text, /answer: Pip/);
+  assert.equal(inputs.length, 0);
+  const wrapped = await send('Send “hi” to (202) 555-0102 from Bea. Pet? Pip', {
+    action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], from: 'Bea', to: '(202) 555-0102'
+  });
+  assert.equal(wrapped.direct?.to, bob);
+  assert.match(wrapped.direct!.text, /^Bea wrapped/);
+  drops.delivered(wrapped.direct!);
+  await send('OK', {}, bob);
+  await send('Not my guess', {}, bob);
+  assert.ok((await send('Pip', {}, bob)).releaseId);
+  assert.equal(inputs.length, 1);
+  await send('OK');
+  await send('NONE');
+  assert.equal(inputs.length, 3);
+  await send('Ask Pet?', { note: 'Hi', question: 'Pet?' });
+  assert.match((await send('NONE')).replies[0].text, /for anyone/);
+  assert.equal(inputs.length, 4);
+});
+
+test('draft expiry slides with sender activity, discard and CANCEL remove drafts', async t => {
+  const { send, inputs } = agentFixture(t);
+  await send('A message', { note: 'A message' });
+  await send('chat', { action: 'other' }, alice, now + 1_799_999);
+  await send('another', {}, alice, now + 3_599_998);
+  assert.equal(inputs.at(-1)!.draft.note, 'A message');
+  await send('after expiry', { note: 'next' }, alice, now + 5_399_998);
+  assert.equal(inputs.at(-1)!.draft.note, null);
+  assert.deepEqual((await send('never mind', { action: 'discard', reply: '' }, alice, now + 5_400_000)).replies, []);
+  await send('new gift', { note: 'next' }, alice, now + 5_400_001);
+  assert.deepEqual(inputs.at(-1)!.messages, []);
+  await send('CANCEL AAAA', {}, alice, now + 5_400_002);
+  await send('incomplete', { action: 'wrap' }, alice, now + 5_400_003);
+  assert.equal(inputs.at(-1)!.draft.note, null);
+  assert.deepEqual(inputs.at(-1)!.messages, []);
+});
+
+test('agent timeout aborts at six seconds, falls back without another model call', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let signal: AbortSignal | undefined;
+  let calls = 0;
+  const drops = store.enableDrops({ ...config, agent: async (_, s) => {
+    signal = s;
+    calls++;
+    return new Promise(() => {});
+  } });
+  const e = event('A gift, only if she knows our pet', alice, now);
+  const pending = drops.prepare(e, now);
+  t.mock.timers.tick(5999);
+  assert.equal(signal?.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(drops.run(e, now, await pending).replies[0].text, prompt);
+  assert.equal(signal?.aborted, true);
+  assert.equal(calls, 1);
+  assert.match((await agentFixture(t).send('Ordinary note', new Error())).replies[0].text, /for anyone/);
 });

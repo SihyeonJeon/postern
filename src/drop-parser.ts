@@ -8,8 +8,8 @@ const zones: Record<string, string> = {
   EST: 'Etc/GMT+5', ET: 'America/New_York'
 };
 
-function parseTime(text: string, now: number) {
-  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:\d\d)$/i.test(text)) {
+export function parseTime(text: string, now: number) {
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/i.test(text)) {
     const [y, m, d] = text.slice(0, 10).split('-').map(Number);
     const calendar = new Date(0);
     calendar.setUTCFullYear(y, m - 1, d);
