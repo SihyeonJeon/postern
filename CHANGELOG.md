@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- START explains how to wrap a gift with a note, a photo or both.
+- Phone senders can add or replace a photo during setup.
+- Postern encrypts photos and deletes them when the setup times out or the gift is deleted.
+- A question and answer without a gift now prompt for a note or photo.
+- Each phone invitation is a separate link card.
+- Recipients can text UNWRAP with the code, with or without 🎁.
+- Illustrations accompany the question, lock, release and sender receipt.
+- The last remaining attempt reads “1 try left.”
+- Postern uploads the photo before sending the gift and waits for acceptance of every message before confirming release.
+- The phone mirror labels private photos and illustrations separately.
+- The browser tester shows the illustrations and keeps invitations in the browser.
+- The home page explains how to forward the card.
+- Live cards prefill the unwrap text and show the same message in a desktop QR code.
+- Opened cards show the date for 30 days and offer a START link.
+
 ## 1.0.2
 
 - A scheduled drop lasts at least three days past its opening time unless the line ends sooner.

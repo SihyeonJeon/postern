@@ -103,7 +103,8 @@ export function createApp(settings: Settings) {
     const path = url.pathname;
     const landing = drops && new RegExp(`^/o/(${codePattern})$`, 'i').exec(path);
     if (request.method === 'GET' && drops && (path === '/' || landing)) {
-      const html = dropPage(line, drops.publicCounts(), landing ? landing[1].toUpperCase() : undefined);
+      const code = landing ? landing[1].toUpperCase() : undefined;
+      const html = dropPage(line, drops.publicCounts(), code, code ? drops.claim(code, receivedAt) : undefined);
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       response.end(html);
       return;

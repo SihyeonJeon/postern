@@ -81,7 +81,7 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
       Object.assign(setup, time);
     }
   }
-  if (!setup.content ||
+  if ((!setup.content && !setup.question) ||
       /\b(?:open\s+after|only after|not before)\b/i.test(setup.content) ||
       (!freeForm && /\b(?:ask\s+(?:him|her|them)|(?:the|correct) answer is)\b/i.test(setup.content))) return;
   return setup;

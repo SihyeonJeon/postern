@@ -2,7 +2,7 @@ import type { DuelRecord } from './duel.ts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Speaker = { handle: string; id?: string };
 export type Chat = { id: string; group: boolean | null };
-export type Attachment = { id?: string; url: string; mimeType?: string };
+export type Attachment = { id?: string; url: string; mimeType?: string; sizeBytes?: number };
 export type Reaction = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question' | 'custom' | 'sticker';
 
 type Base = {
@@ -26,6 +26,7 @@ export type Event = Base & (
 export type Media = { url: string; attachmentId?: never } | { attachmentId: string; url?: never };
 
 export type OutboundAction =
+  | { kind: 'link'; url: string }
   | { kind: 'text'; text: string; invisible?: boolean; purchaseReceipt?: true; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
   | { kind: 'attachment'; media: Media }
   | { kind: 'typing' | 'read' }

@@ -76,7 +76,8 @@ export function normalize(payload: unknown, ownHandle: string): { event: Event; 
     for (const part of parts) {
       const url = string(part.url);
       if (part.type === 'media' && url?.startsWith('https://')) {
-        attachments.push({ url, id: string(part.id), mimeType: string(part.mime_type) });
+        attachments.push({ url, id: string(part.id), mimeType: string(part.mime_type),
+          ...(index(part.size_bytes) !== undefined ? { sizeBytes: index(part.size_bytes) } : {}) });
       }
     }
     const mentioned = textParts.some(part => list(part.mentions).map(record).some(mention =>

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Media, OutboundAction } from './types.ts';
+import type { Attachment, Media, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
 
 export type Receipt = { messageId: string; optionIds?: string[] };
@@ -77,6 +77,34 @@ export class LinqClient {
     return recipients;
   }
 
+  async downloadPhoto(attachment: Attachment) {
+    const limit = 10 * 1024 * 1024;
+    if (!attachment.url.startsWith('https://') || (attachment.sizeBytes ?? 0) > limit ||
+        (attachment.mimeType && !/^image\//i.test(attachment.mimeType))) return;
+    try {
+      const response = await this.fetcher(attachment.url, {
+        signal: AbortSignal.timeout(10_000), redirect: 'error'
+      });
+      const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (!response.ok || !type || !/^image\/[a-z0-9.+_-]+$/.test(type) ||
+          Number(response.headers.get('content-length')) > limit) {
+        await response.body?.cancel();
+        return;
+      }
+      if (!response.body) return;
+      let size = 0;
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > limit) return;
+        chunks.push(chunk);
+      }
+      if (size) return { type, data: Buffer.concat(chunks).toString('base64') };
+    } catch {
+      // Network errors may contain the signed URL.
+    }
+  }
+
   async upload(filename: string, contentType: string, bytes: Uint8Array<ArrayBuffer>) {
     const response = await this.request('POST', '/attachments', {
       filename, content_type: contentType, size_bytes: bytes.byteLength
@@ -141,6 +169,8 @@ export class LinqClient {
         if (typeof result?.message?.id === 'string') return { messageId: result.message.id };
         return;
       }
+      case 'link':
+        return send('POST', `${chat}/messages`, { message: content([{ type: 'link', value: action.url }]) });
       case 'attachment':
         return send('POST', `${chat}/messages`, { message: content([mediaPart(action.media)]) });
       case 'typing':

@@ -91,6 +91,16 @@ function startTester() {
   for (const form of document.querySelectorAll('#tester form')) startForm(form);
 }
 
+function testerReply(reply) {
+  const image = /^\[\[img:\/img\/(arrived|unwrapped|locked|opened)\.jpg\]\]$/.exec(reply);
+  if (!image) return node('div', 'msg them', reply);
+  const alt = { arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift', locked: 'A locked gift', opened: 'An opened gift' };
+  const element = node('img', 'msg-img them');
+  element.src = `/img/${image[1]}.jpg`;
+  element.alt = alt[image[1]];
+  return element;
+}
+
 function startForm(form) {
   const thread = form.parentElement.querySelector('.thread');
   const input = form.elements.text;
@@ -118,7 +128,7 @@ function startForm(form) {
       });
       session = result.session;
       const replies = result.replies.length ? result.replies : [labels.noReply];
-      pending.replaceWith(...replies.map(reply => node('div', 'msg them', reply)));
+      pending.replaceWith(...replies.map(testerReply));
     } catch {
       pending.replaceWith(node('div', 'msg them', labels.failed));
       if (!input.value) input.value = text;

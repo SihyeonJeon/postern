@@ -23,7 +23,7 @@ export type Job = {
   ackAt?: number;
   acceptedAt?: number;
   purchaseReceiptWritten?: true;
-  plan?: OutboundAction[];
+  plan?: (OutboundAction | { kind: 'dropPhoto' })[];
   records?: DuelRecord[];
   duelStateId?: string;
   nextState?: ChatState;
@@ -94,7 +94,7 @@ export class SQLiteStore implements Store {
       };
       const job: Job = {
         id: notice.id, event, receivedAt: now, availableAt: now, cursor: 0, attempts: 0, dispatching: false,
-        plan: [{ kind: 'text', text: notice.reply.text }], dropNoticeOwner: notice.owner
+        plan: notice.plan, dropNoticeOwner: notice.owner
       };
       this.insertJob(job);
     });
@@ -107,6 +107,13 @@ export class SQLiteStore implements Store {
     if (!this.jobCrypto) return JSON.stringify(job);
     const stop = job.event.kind === 'message' && !job.event.attachments.length && !job.event.nonTextParts &&
       job.event.text.trim().toUpperCase() === 'STOP';
+    // Signed media locations live only until the worker prepares this message.
+    const event = job.event;
+    if (event.kind === 'message' && event.attachments.length) {
+      job = { ...job, event: { ...event, attachments: event.attachments.map(() => ({ url: '' })) } };
+    } else if (event.kind === 'reaction' && event.sticker) {
+      job = { ...job, event: { ...event, sticker: undefined } };
+    }
     return JSON.stringify({
       encrypted: this.jobCrypto.seal(job, 'job:' + job.id),
       ...(job.plan ? { plan: true } : {}),
@@ -232,9 +239,10 @@ export class SQLiteStore implements Store {
   complete(job: Job, turn: Turn, finishedAt?: number) {
     this.transaction(() => {
       if (job.dropTurn?.releaseId) {
-        const outcome = turn.outcome === 'uncertain' ? 'uncertain' : job.cursor > 0 ? 'accepted' : 'failed';
+        const outcome = turn.outcome === 'uncertain' ? 'uncertain' : turn.outcome === 'complete' &&
+          job.cursor > 0 && job.cursor === job.plan?.length ? 'accepted' : 'failed';
         this.drops!.settleRelease(job.dropTurn.releaseId, job.event.speaker.handle, outcome,
-          job.acceptedAt ?? finishedAt ?? job.receivedAt);
+          finishedAt ?? job.acceptedAt ?? job.receivedAt);
       }
       this.writeRecords(job.records ?? []);
       if (job.nextState) {

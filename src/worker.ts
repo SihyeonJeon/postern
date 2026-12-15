@@ -5,11 +5,11 @@ import { LinqClient, LinqHttpError, sendKey } from './linq.ts';
 import { posternWord } from './postern.ts';
 import { publicExcerpt, redact } from './privacy.ts';
 import type { ChatState, Job, Store, Turn } from './store.ts';
-import type { Brain, Event, OutboundAction } from './types.ts';
+import type { Attachment, Brain, Event, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
 
 function countsAsSend(action: OutboundAction) {
-  return ['text', 'attachment', 'poll', 'createGroup'].includes(action.kind);
+  return ['text', 'link', 'attachment', 'poll', 'createGroup'].includes(action.kind);
 }
 
 function revisionKey(event: Event, sender: string) {
@@ -25,6 +25,7 @@ export class Worker {
   private running = new Map<string, Promise<void>>();
   private timer: ReturnType<typeof setInterval>;
   private stopped = false;
+  private inboundPhotos = new Map<string, Attachment>();
   private awaitingAck = new Set<string>();
 
   private store: Store;
@@ -53,6 +54,10 @@ export class Worker {
 
   holdForAck(job: Job) {
     this.awaitingAck.add(job.id);
+    const event = job.event;
+    if (this.store.drops && event.kind === 'message' && event.chat.group === false && event.attachments.length === 1) {
+      this.inboundPhotos.set(job.id, event.attachments[0]);
+    }
   }
 
   releaseAfterAck(job: Job) {
@@ -157,15 +162,20 @@ export class Worker {
   private async plan(job: Job) {
     const drops = this.store.drops;
     if (drops) {
-      const prepared = this.enabled && !this.store.stopQueued(job.event.chat.id, job.id)
-        ? await drops.prepare(job.event, this.now()) : undefined;
+      const attachment = this.inboundPhotos.get(job.id);
+      this.inboundPhotos.delete(job.id);
+      const active = this.enabled && !this.store.stopQueued(job.event.chat.id, job.id) &&
+        !drops.isStopped('linq:' + handleKey(job.event.speaker.handle));
+      const photo = active && attachment ? await this.client?.downloadPhoto(attachment) : undefined;
+      const hasMedia = job.event.kind === 'message' && (job.event.attachments.length || job.event.nonTextParts);
+      const prepared = active && (!hasMedia || photo) ? await drops.prepare(job.event, this.now()) : undefined;
       this.store.dropTransaction(() => {
         const at = this.now();
         drops.sweep(at);
         const queuedStop = this.store.stopQueued(job.event.chat.id, job.id);
         const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
-        const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared) : { replies: [], input: undefined };
-        job.plan = result.replies.map(reply => ({ kind: 'text', text: reply.text }));
+        const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared, photo) : { replies: [], input: undefined };
+        job.plan = result.replies.map(reply => reply.action ?? { kind: 'text', text: reply.text });
         job.dropTurn = { releaseId: 'releaseId' in result ? result.releaseId : undefined, input: result.input, replies: result.replies.map(reply => reply.publicText) };
         this.store.save(job);
       });
@@ -255,7 +265,6 @@ export class Worker {
         this.finish(job, 'complete');
         return;
       }
-      const action = job.plan[job.cursor];
       let pairs: string[] = [];
       try {
         chatRecipients ??= await client.recipients(job.event.chat.id);
@@ -268,6 +277,24 @@ export class Worker {
           this.finish(job, 'complete');
           return;
         }
+        // Prepare the private attachment before dispatching any release bubble.
+        // A failed upload cannot deliver content to the recipient.
+        const photoIndex = job.plan.findIndex(step => step.kind === 'dropPhoto');
+        if (photoIndex !== -1) {
+          const id = job.dropTurn?.releaseId;
+          const photo = id && this.store.drops?.releasePhoto(id);
+          if (!photo) throw new Error('Photo unavailable');
+          const extension = photo.type.slice('image/'.length);
+          const attachmentId = await client.upload('photo.' + extension, photo.type, Buffer.from(photo.data, 'base64'));
+          job.plan[photoIndex] = { kind: 'attachment', media: { attachmentId } };
+          this.store.save(job);
+          if (shouldSilence()) {
+            this.finish(job, 'complete');
+            return;
+          }
+        }
+        const action = job.plan[job.cursor];
+        if (action.kind === 'dropPhoto') throw new Error('Photo unavailable');
         if (countsAsSend(action)) {
           const recipients = action.kind === 'createGroup' ? action.recipients : chatRecipients;
           pairs = [...new Set(recipients.map(recipient => JSON.stringify([handleKey(client.line), handleKey(recipient)])))];
@@ -282,6 +309,7 @@ export class Worker {
         job.dispatching = true;
         this.store.save(job);
         const receipt = await client.execute(job.event.chat.id, action, sendKey(job.id, job.cursor));
+        if (action.kind !== 'typing' && action.kind !== 'read') job.acceptedAt ??= this.now();
         if (receipt && action.kind === 'text' && action.purchaseReceipt) job.purchaseReceiptWritten = true;
         if (receipt && 'binding' in action && action.binding && job.nextState) {
           job.nextState.value = bindDuelReceipt(job.nextState.value, action.binding,
@@ -300,7 +328,7 @@ export class Worker {
         console.error('Outbound step failed', JSON.stringify({
           step: job.dispatching ? 'send' : 'prepare', cursor: job.cursor, attempts: job.attempts,
           status: error instanceof LinqHttpError ? error.status : undefined,
-          name: error instanceof Error ? error.name : 'unknown'
+          name: this.store.drops ? undefined : error instanceof Error ? error.name : 'unknown'
         }));
         // Nothing reached Linq yet, so a lookup that timed out or hit a server error is safe to try again.
         if (!job.dispatching && !definite && job.attempts < 2) {
@@ -312,7 +340,6 @@ export class Worker {
         this.finish(job, job.dispatching && !definite ? 'uncertain' : 'failed');
         return;
       }
-      if (action.kind !== 'typing' && action.kind !== 'read') job.acceptedAt ??= this.now();
       job.dispatching = false;
       job.cursor++;
       job.attempts = 0;

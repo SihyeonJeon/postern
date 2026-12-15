@@ -56,3 +56,20 @@ test('each tester pane scrolls its own final reply and recovers from a failed re
   assert.deepEqual(requests.map(r => r.session), [undefined, undefined, 'sender', 'friend', 'sender']);
   assert.deepEqual(scrolls, ['sender', 'friend', 'failure', 'answer', 'retry']);
 });
+
+test('web image tokens render the four local illustrations with alt text', () => {
+  const context = {
+    document: {
+      createElement: (tag: string) => ({ tag }),
+      querySelector: () => ({ textContent: '{"claim":true}' })
+    },
+    testerReply: undefined as unknown as (text: string) => { tag: string; className: string; src: string; alt: string }
+  };
+  runInNewContext(readFileSync(new URL('../public/page.js', import.meta.url), 'utf8'), context);
+  for (const [name, alt] of Object.entries({ arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift',
+    locked: 'A locked gift', opened: 'An opened gift' })) {
+    const src = '/img/' + name + '.jpg';
+    assert.deepEqual(context.testerReply('[[img:' + src + ']]'), { tag: 'img', className: 'msg-img them', src, alt });
+  }
+  assert.equal(context.testerReply('[[img:https://example.test/file]]').tag, 'div');
+});

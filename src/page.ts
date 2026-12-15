@@ -214,8 +214,10 @@ export function posternPage(line: string, stats: CountsToday, version: string, r
 `);
 }
 
-function dropCta(line: string, code?: string) {
-  const uri = `sms:${line}?&body=${code ? `OPEN%20${code}` : 'START'}`;
+function dropCta(line: string, code?: string, claim?: 'live' | number) {
+  const live = claim === 'live';
+  const opened = typeof claim === 'number';
+  const uri = `sms:${line}?&body=${live ? `%F0%9F%8E%81%20Unwrap%20${code}` : code && !opened ? `OPEN%20${code}` : 'START'}`;
   const qr = qrcode(0, 'M');
   qr.addData(uri);
   qr.make();
@@ -226,8 +228,8 @@ function dropCta(line: string, code?: string) {
       if (qr.isDark(row, col)) modules += `M${col + 4},${row + 4}h1v1h-1z`;
     }
   }
-  const label = code ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
-  const button = `<a class="start" href="${escape(uri)}">${code ? 'Text to open' : escape(copy.web.start)}</a>`;
+  const label = code && !opened ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
+  const button = `<a class="start" href="${escape(uri)}">${live ? 'Unwrap in iMessage' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>`;
   return `<div class="drop-cta">
     ${code ? button : `<div>${button}<p class="fallback">No iPhone here? <a href="#tester">Try it in the browser</a></p></div>`}
     <div class="drop-qr">
@@ -239,14 +241,24 @@ function dropCta(line: string, code?: string) {
   </div>`;
 }
 
-export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>, code?: string) {
+export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>, code?: string, claim?: 'live' | number) {
   const { page: labels, web } = copy;
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed, postern: true, claim: Boolean(code) }).replace(/</g, '\\u003c');
+  const hero = '<img class="gift-hero" src="/img/arrived.jpg" alt="Postern holding a wrapped gift" width="1200" height="800">';
+  const heading = !code ? `<h1>Postern</h1>
+    ${hero}
+    <p class="pitch">Wrap a surprise for someone you love.<br>They unwrap it by iMessage, once, if they know the answer.</p>`
+    : claim === 'live' ? `${hero}
+    <h1>A gift is waiting for you</h1>
+    <p class="pitch">Someone wrapped something for you with Postern.</p>`
+    : typeof claim === 'number' ? `<img class="gift-hero" src="/img/unwrapped.jpg" alt="An unwrapped gift" width="800" height="800">
+    <h1>This gift was unwrapped</h1>
+    <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
+    : `<h1>Postern</h1>
+    <p class="pitch">Someone left you something with Postern.</p>`;
   const header = `<header>
-    <h1>Postern</h1>
-    <p class="pitch">${code ? 'Someone left you something with Postern.'
-      : 'Leave a gift clue or a note with Postern.<br>It opens once, for the friend who texts your code and answers your question.'}</p>
-    ${dropCta(line, code)}
+    ${heading}
+    ${dropCta(line, code, claim)}
   </header>`;
   if (code) {
     const base = process.env.DUEL_PUBLIC_URL || '';
@@ -275,9 +287,9 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <section>
       <h2>How it works</h2>
       <ol class="ledger">
-        <li>Text START, then your clue and a question.</li>
-        <li>Forward the bubble that starts “I left something” to your friend.</li>
-        <li>They text the code and answer. It opens once, then Postern deletes it.</li>
+        <li>Text START. Send a note, a photo, or both, and a question only they can answer.</li>
+        <li>Forward the gift card Postern sends you.</li>
+        <li>They tap it, send the prefilled text and answer. It unwraps once, then Postern deletes it.</li>
         <li>First text to this number? Linq sends two setup messages before Postern replies.</li>
         <li>Notes without Ask: and Answer: are read by an AI model to find the question.</li>
       </ol>
@@ -295,6 +307,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     </section>
     <section id="tester">
       <h2>Try it in the browser</h2>
+      <p class="muted">Photos work by iMessage only.</p>
       <p class="muted">Leave a clue on the left, open it on the right. Browser drops never reach a phone.</p>
       <div class="pair">
         ${pane('sender', 'You', 'Send START.', 'Message')}

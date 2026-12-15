@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { dailyWord } from '../src/daily.ts';
 import { postern } from '../src/postern.ts';
 import { copy } from '../src/copy.ts';
@@ -60,7 +61,7 @@ async function app(t: TestContext, options: {
   const client = new LinqClient('fake', line, async (input, init) => {
     const url = new URL(String(input));
     const request = { path: url.pathname, method: init?.method ?? 'GET',
-      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body };
     calls.push(request);
     const overridden = options.override?.(request);
     if (overridden) return overridden;
@@ -843,35 +844,49 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(text(0), /Postern here/);
   await post('v1-keep', 'Keep: Hidden 8271; Ask: Which dog? Answer: Bori');
   await until(() => Boolean(text(2)));
-  const token = /Kept as (\w{4})/.exec(text(1))![1];
-  assert.match(text(2), /I left something for you/);
+  const token = /Wrapped as (\w{4})/.exec(text(1))![1];
+  assert.deepEqual(fixture.writes()[2].body.message.parts, [{ type: 'link', value: 'https://example.test/o/' + token }]);
   const before = drops.counts();
   const landing = await get('/o/' + token).then(response => response.text());
-  assert.match(landing, new RegExp(`sms:\\+12025550100\\?&amp;body=OPEN%20${token}`));
+  assert.match(landing, new RegExp(`sms:\\+12025550100\\?&amp;body=%F0%9F%8E%81%20Unwrap%20${token}`));
   assert.match(landing, /role="img"/);
-  assert.equal(landing.replaceAll(token, 'AAAA'), await get('/o/AAAA').then(response => response.text())
-    .then(html => html.replace(/<path fill="#000" d="[^"]+"\/>/, landing.match(/<path fill="#000" d="[^"]+"\/>/)![0])));
+  assert.match(landing, /<h1>A gift is waiting for you<\/h1>/);
+  assert.match(landing, /Unwrap in iMessage/);
+  const qr = qrcode(0, 'M');
+  qr.addData(`sms:${line}?&body=${encodeURIComponent('🎁 Unwrap ' + token)}`);
+  qr.make();
+  const modules = new Set([...landing.matchAll(/M(\d+),(\d+)h1v1h-1z/g)].map(m => m[1] + ',' + m[2]));
+  for (let y = 0; y < qr.getModuleCount(); y++) {
+    for (let x = 0; x < qr.getModuleCount(); x++) {
+      assert.equal(modules.has((x + 4) + ',' + (y + 4)), qr.isDark(y, x));
+    }
+  }
+  const unknown = await get('/o/0000').then(response => response.text());
+  assert.match(unknown, /Someone left you something with Postern\.<\/p>/);
+  assert.match(unknown, /body=OPEN%200000/);
+  assert.equal(await get('/o/' + token).then(response => response.text()), landing);
   assert.deepEqual(drops.counts(), before);
   const home = await get('/').then(response => response.text());
   assert.match(home, /width="160" height="160"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.2');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.1.0');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
   }).then(response => response.json());
   assert.match((await web(`OPEN ${token}`)).replies[0], /^No drop/);
   const sample = await web('OPEN SAMPLE');
-  assert.match((await web('piano', sample.session)).replies[0], /Right, a piano/);
+  assert.match((await web('piano', sample.session)).replies[1], /Right, a piano/);
   assert.equal(tracked, 2);
   assert.deepEqual(drops.counts(), before);
 
   await post('v1-open', `OPEN ${token}`, other, 'recipient');
-  await until(() => Boolean(text(3)));
-  assert.match(text(3), /Which dog/);
+  await until(() => Boolean(text(4)));
+  assert.match(text(4), /Which dog/);
+  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg');
   await post('v1-answer', 'Bori', other, 'recipient');
-  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was opened')));
+  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was unwrapped at')));
   await until(() => store.publicTurns(5, true, true).some(turn => turn.input === '[answer]'));
   const mirror = await get('/api/turns').then(response => response.text());
   assert.match(mirror, /\[kept text\]/);
@@ -882,6 +897,12 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
     assert.ok(!mirror.includes(value));
     assert.ok(!JSON.stringify(store.turns(20)).includes(value));
   }
+  const used = await get('/o/' + token).then(response => response.text());
+  assert.match(used, /This gift was unwrapped/);
+  assert.match(used, /on 14 Dec 2026. Wrap one back: text START to Postern./);
+  assert.match(used, /body=START">Text START/);
+  assert.doesNotMatch(used, /Hidden 8271|Which dog|Bori/);
+  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg"/);
   await post('v1-used', `OPEN ${token}`, other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
@@ -921,7 +942,7 @@ test('free-form phone and web drops disclose accepted answers only to the sender
   const store = new MemoryStore();
   const input = "wifi is sunflower88, she has to say what city we met in, it's Busan";
   const calls: string[] = [];
-  store.enableDrops({ key: 'free-form', line, extract: async text => {
+  store.enableDrops({ key: 'free-form', line, url: 'https://example.test', extract: async text => {
     calls.push(text);
     return { content: 'wifi is sunflower88', question: 'What city did we meet in?', answers: ['Busan'] };
   } });
@@ -933,12 +954,12 @@ test('free-form phone and web drops disclose accepted answers only to the sender
   }).then(response => response.json());
   const kept = await web(input);
   assert.match(kept.replies[0], /“What city did we meet in\?” \(answer: Busan\)\./);
-  const token = /Kept as (\w{4})/.exec(kept.replies[0])![1];
+  const token = /Wrapped as (\w{4})/.exec(kept.replies[0])![1];
   const opened = await web('OPEN ' + token);
-  assert.doesNotMatch(opened.replies[0], /Busan|sunflower/);
-  assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not it/);
-  assert.equal((await web('BUSAN', opened.session)).replies[0],
-    'Here it is:\nwifi is sunflower88\n\nOpened once. Postern no longer keeps it.');
+  assert.doesNotMatch(opened.replies.join(' '), /Busan|sunflower/);
+  assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not quite/);
+  assert.deepEqual((await web('BUSAN', opened.session)).replies,
+    ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nwifi is sunflower88', 'Unwrapped once. Postern no longer keeps it.']);
   await fixture.post(message('natural', { text: input }));
   await until(() => store.publicTurns(5, true, true).length);
   assert.match(fixture.writes()[0].body.message.parts[0].value, /answer: Busan/);
@@ -951,7 +972,7 @@ test('free-form phone and web drops disclose accepted answers only to the sender
 for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as const) {
   test(`release dispatch: ${scenario}`, async t => {
     const store = new MemoryStore();
-    const drops = store.enableDrops({ key: 'receipt-fixture', line });
+    const drops = store.enableDrops({ key: 'receipt-fixture', line, url: 'https://example.test' });
     let at = Date.UTC(2026, 11, 15);
     let releasing = false;
     let lookups = 0;
@@ -965,18 +986,18 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
         return Response.json({ id, is_group: false, handles: [{ handle: line, is_me: true },
           { handle: id === 'friend' ? other : person }] });
       }
-      if (request.body.message.parts[0].value.startsWith('Here it is:') && ++attempts === 1) {
+      if (request.body.message.parts[0].value?.startsWith('Here it is:') && ++attempts === 1) {
         if (scenario === 'HTTP 400') return new Response(null, { status: 400 });
         if (scenario === 'timeout') throw new DOMException('timeout', 'TimeoutError');
       }
       return new Response(null, { status: 202 });
     } });
-    const texts = () => fixture.writes().map(call => call.body.message.parts[0].value as string);
+    const texts = () => fixture.writes().map(call => call.body.message.parts[0].value as string).filter(Boolean);
     const post = (id: string, text: string, friend = true) => fixture.post(message(id,
       { text, at, ...(friend ? { sender: other, chat: 'friend' } : {}) }));
     await post('keep', 'Keep: Hidden 725. Ask: Pet? Answer: Rex', false);
     await until(() => texts().length === 2);
-    const token = /Kept as (\w{4})/.exec(texts()[0])![1];
+    const token = /Wrapped as (\w{4})/.exec(texts()[0])![1];
     await post('open', 'OPEN ' + token);
     await until(() => texts().length === 3);
     await post('wrong', 'wrong');
@@ -994,12 +1015,12 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
       assert.equal(texts().length, scenario === 'HTTP 400' ? 5 : 4);
       if (scenario === 'lookup failure') assert.equal(lookups, 3);
       await post('check-tries', 'wrong again');
-      await until(() => texts().at(-1) === 'Not it. 1 tries left.');
+      await until(() => texts().at(-1) === 'Not quite. 1 try left.');
       await post('retry', 'Rex');
     }
     const uncertain = scenario === 'timeout';
     await until(() => texts().some(text => text.startsWith(token + ' ')));
-    assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery wasn't confirmed\.$/ : /was opened/);
+    assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery wasn't confirmed\.$/ : /was unwrapped at/);
     assert.equal(drops.counts().opened, uncertain ? 0 : 1);
     await post('used', 'OPEN ' + token);
     await until(() => texts().at(-1)?.startsWith('No drop'));
@@ -1013,7 +1034,7 @@ test('MINE recovers a rejected second invitation bubble', async t => {
   store.enableDrops({ key: 'second-bubble', line, url: 'https://example.test' });
   const fixture = await app(t, { store, override: request => {
     if (request.method === 'GET') return;
-    return new Response(null, { status: request.body.message.parts[0].value.startsWith('I left something') ? 400 : 202 });
+    return new Response(null, { status: request.body.message.parts[0].type === 'link' ? 400 : 202 });
   } });
   await fixture.post(message('keep', { text: 'Keep: Private clue' }));
   await until(() => store.turns(1).length);
@@ -1022,7 +1043,7 @@ test('MINE recovers a rejected second invitation bubble', async t => {
   await until(() => store.turns(2).length === 2);
   const [confirmation, invitation, mine] = fixture.writes().map(r => r.body.message.parts[0].value);
   assert.ok(mine.includes(invitation));
-  const token = /Kept as (\w{4})/.exec(confirmation)![1];
+  const token = /Wrapped as (\w{4})/.exec(confirmation)![1];
   assert.ok(mine.includes(token));
   assert.ok(!mine.includes('Private clue'));
   assert.ok(!JSON.stringify(store.publicTurns(5)).includes(token));
@@ -1035,6 +1056,8 @@ test('browser panes open a shared web drop with separate sessions and four phone
   const home = await fetch(fixture.url).then(r => r.text());
   assert.match(home, /No iPhone here\? <a href="#tester">Try it in the browser/);
   assert.match(home, /Phone counts/);
+  assert.match(home, /<h1>Postern<\/h1>\s*<img class="gift-hero" src="\/img\/arrived.jpg"/);
+  assert.match(home, /Photos work by iMessage only\./);
   assert.match(home, /Last five phone turns \(redacted\)/);
   assert.doesNotMatch(home, /vault/i);
   assert.match(home, /data-role="sender"[\s\S]*placeholder="Message"[\s\S]*data-role="friend"[\s\S]*placeholder="OPEN code"/);
@@ -1043,13 +1066,143 @@ test('browser panes open a shared web drop with separate sessions and four phone
   }).then(r => r.json());
   const sender = await web('START');
   const kept = await web('Look under the piano. Ask: our first dog? Answer: Pip', sender.session);
-  const token = /Kept as (\w{4})/.exec(kept.replies[0])![1];
-  assert.equal(kept.replies[1], 'Your friend opens it in the right box: OPEN ' + token);
+  const token = /Wrapped as (\w{4})/.exec(kept.replies[0])![1];
+  assert.equal(kept.replies[1], 'Switch to the right box and send: UNWRAP ' + token);
   const friend = await web('OPEN ' + token);
   assert.notEqual(friend.session, sender.session);
-  assert.match((await web('Pip', friend.session)).replies[0], /Look under the piano/);
-  assert.match((await web('MINE', sender.session)).replies[0], /was opened/);
+  assert.equal(friend.replies[0], '[[img:/img/arrived.jpg]]');
+  const unwrapped = await web('Pip', friend.session);
+  assert.equal(unwrapped.replies[0], '[[img:/img/unwrapped.jpg]]');
+  assert.match(unwrapped.replies[1], /Look under the piano/);
+  const receipt = await web('MINE', sender.session);
+  assert.equal(receipt.replies[0], '[[img:/img/opened.jpg]]');
+  assert.match(receipt.replies[1], /was unwrapped at/);
   assert.deepEqual(await fetch(fixture.url + '/api/counts').then(r => r.json()),
     { kept: 0, opened: 0, locked: 0, expired: 0 });
   assert.equal(fixture.writes().length, 0);
+});
+
+function mediaMessage(id: string, text = '', mime = 'image/png') {
+  const envelope = message(id, { text });
+  return { ...envelope, data: { ...envelope.data, parts: [
+    ...envelope.data.parts, { type: 'media', url: 'https://cdn.test/file?secret=inbound', mime_type: mime }
+  ] } };
+}
+
+for (const failure of ['none', 'upload', 'photo', 'closing'] as const) {
+  test('photo webhook and release, failure at ' + failure, async t => {
+    const store = new MemoryStore();
+    const drops = store.enableDrops({ line, key: 'test', url: 'https://example.test' });
+    const bytes = Buffer.from('example photo data');
+    const fixture = await app(t, { store, override: req => {
+      if (req.path === '/file') return new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
+      if (req.path.endsWith('/attachments')) return Response.json({ attachment_id: 'private-id',
+        upload_url: 'https://cdn.test/upload?secret=put', http_method: 'PUT', required_headers: {} });
+      if (req.path === '/upload') return new Response(null, { status: failure === 'upload' ? 400 : 200 });
+      if (req.method === 'GET') {
+        const id = req.path.split('/').at(-1);
+        return Response.json({ id, is_group: false, handles: [{ handle: line, is_me: true },
+          { handle: id === 'friend' ? other : person }] });
+      }
+      const part = req.body.message.parts[0];
+      if ((failure === 'photo' && part.attachment_id) || (failure === 'closing' && part.value?.startsWith('Unwrapped once'))) {
+        return new Response(null, { status: 400 });
+      }
+      return new Response(null, { status: 202 });
+    } });
+    const parts = () => fixture.calls.filter(r => r.path.endsWith('/messages')).map(r => r.body.message.parts[0]);
+    const gift = mediaMessage('sender', 'Hidden 315. Ask: Pet? Answer: Rex');
+    await fixture.post(gift);
+    await fixture.post(gift);
+    await until(() => store.turns(1).length);
+    assert.equal(fixture.calls.filter(r => r.path === '/file').length, 1);
+    assert.match(parts()[0].value, /Inside: a note and a photo/);
+    const token = /Wrapped as (\w{4})/.exec(parts()[0].value)![1];
+    const friend = (id: string, text: string) => fixture.post(message(id, { text, chat: 'friend', sender: other }));
+    await friend('claim', '🎁 unwrap ' + token);
+    await until(() => store.turns(2).length === 2);
+    await friend('answer', 'Rex');
+    await until(() => store.turns(3).length === 3);
+    assert.deepEqual(fixture.calls.find(r => r.path.endsWith('/attachments'))!.body,
+      { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
+    assert.deepEqual(fixture.calls.find(r => r.method === 'PUT')!.body, bytes);
+    if (failure === 'none') {
+      await until(() => parts().length === 10);
+      assert.deepEqual(parts().slice(4, 9), [
+        { type: 'media', url: 'https://example.test/img/unwrapped.jpg' },
+        { type: 'text', value: 'Here it is:\nHidden 315.' },
+        { type: 'media', attachment_id: 'private-id' },
+        { type: 'text', value: 'Unwrapped once. Postern no longer keeps it.' },
+        { type: 'media', url: 'https://example.test/img/opened.jpg' }
+      ]);
+      assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
+      assert.equal(drops.counts().opened, 1);
+    } else {
+      assert.equal(store.turns(1)[0].outcome, 'failed');
+      assert.equal(parts().length, failure === 'upload' ? 4 : failure === 'photo' ? 7 : 8);
+      assert.equal(drops.claim(token, Date.now()), 'live');
+      assert.equal(drops.counts().opened, 0);
+      assert.equal(store.pending(10, Date.now() + 60000).length, 0);
+    }
+    const { turns } = await fetch(fixture.url + '/api/turns').then(r => r.json());
+    assert.equal(turns.at(-1).input, '[photo]');
+    assert.ok(turns.at(-2).replies.includes('[image]'));
+    if (failure === 'none') assert.deepEqual(turns[0].replies, [
+      '[image]', 'Here it is:\n[kept text]', '[photo]', 'Unwrapped once. Postern no longer keeps it.'
+    ]);
+    assert.doesNotMatch(JSON.stringify([turns, store.turns(10)]), /https:|secret=|private-id|Hidden 315|Rex|example photo data/);
+    assert.ok(!JSON.stringify(turns).includes(bytes.toString('base64')));
+  });
+}
+
+test('non-image attachment and invalid downloads store no gift and skip extraction', async t => {
+  const store = new MemoryStore();
+  let calls = 0;
+  const drops = store.enableDrops({ line, key: 'test', url: 'https://example.test', extract: async () => ++calls });
+  const fixture = await app(t, { store, override: req => {
+    if (req.path === '/file') return new Response('not a photo', { headers: { 'Content-Type': 'text/plain' } });
+  } });
+  await fixture.post(mediaMessage('pdf', 'Which city?', 'application/pdf'));
+  await fixture.post(mediaMessage('fake', 'Which city?'));
+  await until(() => store.turns(2).length === 2);
+  assert.equal(fixture.calls.filter(r => r.path === '/file').length, 1);
+  assert.equal(calls, 0);
+  assert.equal(drops.counts().kept, 0);
+  assert.deepEqual(fixture.writes().map(r => r.body.message.parts[0].value), Array(2).fill('I can wrap a photo or a note.'));
+});
+
+test('photo download rejects oversized bodies with or without declared length and never persists the URL', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  store.enableDrops({ line, key: 'fixture' });
+  const event = normalize(mediaMessage('queued'), line)!.event;
+  const now = Date.now();
+  store.enqueue({ id: 'queued', event, receivedAt: now, availableAt: now, cursor: 0, attempts: 0, dispatching: false }, ['one']);
+  assert.doesNotMatch(JSON.stringify(store.pending(1, now)), /cdn.test|secret=/);
+  const limit = 10 * 1024 * 1024;
+  const url = 'https://cdn.test/private';
+  let downloads = 0;
+  const client = new LinqClient('fixture', line, async (_, init) => {
+    downloads++;
+    assert.equal(init?.redirect, 'error');
+    assert.ok(init?.signal);
+    return new Response(downloads === 1 ? 'small' : new Uint8Array(limit + 1), {
+      headers: { 'content-type': 'image/jpeg', ...(downloads === 1 ? { 'content-length': String(limit + 1) } : {}) }
+    });
+  });
+  assert.equal(await client.downloadPhoto({ url, sizeBytes: limit + 1 }), undefined);
+  assert.equal(await client.downloadPhoto({ url }), undefined);
+  assert.equal(await client.downloadPhoto({ url }), undefined);
+  assert.equal(downloads, 2);
+});
+
+test('photo download accepts exactly 10 MiB and passes the timeout to the fetcher', async t => {
+  const timeout = t.mock.method(AbortSignal, 'timeout');
+  const limit = 10 * 1024 * 1024;
+  const client = new LinqClient('fixture', line, async (_, init) =>
+    new Response(new Uint8Array(limit), { headers: { 'content-type': 'image/jpeg; source=fixture' } }));
+  const photo = await client.downloadPhoto({ url: 'https://example.test/test.jpg', mimeType: 'image/jpeg', sizeBytes: limit });
+  assert.equal(timeout.mock.calls[0].arguments[0], 10_000);
+  assert.equal(photo?.type, 'image/jpeg');
+  assert.equal(Buffer.byteLength(photo!.data, 'base64'), limit);
 });
