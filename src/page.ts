@@ -266,7 +266,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     const base = process.env.DUEL_PUBLIC_URL || '';
     const meta = `  <meta property="og:title" content="A gift is waiting for you">
   <meta property="og:description" content="${escape(from)} left you something with Postern. Tap to unwrap it in iMessage.">
-  <meta property="og:image" content="${escape(base)}/img/arrived.jpg">
+  <meta property="og:image" content="${escape(base)}/img/arrived.jpg?v=${dropVersion}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="800">
   <meta name="twitter:card" content="summary_large_image">

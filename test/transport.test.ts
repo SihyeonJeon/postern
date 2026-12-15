@@ -884,7 +884,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   await post('v1-open', `OPEN ${token}`, other, 'recipient');
   await until(() => Boolean(text(4)));
   assert.match(text(4), /Which dog/);
-  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg');
+  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg?v=1.2.0');
   await post('v1-answer', 'Bori', other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was unwrapped at')));
   await until(() => store.publicTurns(5, true, true).some(turn => turn.input === '[answer]'));
@@ -902,7 +902,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(used, /on 14 Dec 2026. Wrap one back: text START to Postern./);
   assert.match(used, /body=START">Text START/);
   assert.doesNotMatch(used, /Hidden 8271|Which dog|Bori/);
-  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg"/);
+  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg\?v=1.2.0"/);
   await post('v1-used', `OPEN ${token}`, other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
@@ -1013,7 +1013,7 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
       const notes = fixture.writes().filter(r => r.body.message.parts[0].value?.startsWith('Here it is:'));
       assert.equal(notes.length, 2);
       assert.deepEqual(notes[0].body, notes[1].body);
-      assert.equal(fixture.writes().filter(r => r.body.message.parts[0].url?.endsWith('unwrapped.jpg')).length, 1);
+      assert.equal(fixture.writes().filter(r => r.body.message.parts[0].url?.includes('unwrapped.jpg')).length, 1);
     }
     if (scenario === 'lookup failure') {
       assert.equal(store.turns(1)[0].outcome, 'failed');
@@ -1149,11 +1149,11 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
     if (failure === 'none') {
       await until(() => parts().length === 10);
       assert.deepEqual(parts().slice(4, 9), [
-        { type: 'media', url: 'https://example.test/img/unwrapped.jpg' },
+        { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.2.0' },
         { type: 'text', value: 'Here it is:\nHidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
         { type: 'text', value: 'Unwrapped once. Postern no longer keeps it.' },
-        { type: 'media', url: 'https://example.test/img/opened.jpg' }
+        { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.2.0' }
       ]);
       assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
@@ -1162,7 +1162,7 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
       if (partial) {
         assert.equal(rejected.length, 4);
         assert.equal(new Set(rejected.map(r => r.key)).size, 1);
-        assert.equal(parts().filter(p => p.url?.endsWith('unwrapped.jpg')).length, 1);
+        assert.equal(parts().filter(p => p.url?.includes('unwrapped.jpg')).length, 1);
         assert.equal(parts().filter(p => p.value?.startsWith('Here it is:')).length, failure === 'note' ? 4 : 1);
         assert.equal(parts().filter(p => p.attachment_id).length, failure === 'note' ? 0 : failure === 'photo' ? 4 : 1);
         assert.equal(fixture.calls.filter(r => r.method === 'PUT').length, 1);
@@ -1288,7 +1288,7 @@ for (const mode of ['accepted', 'no question', '2008', 'text failure', 'unknown'
       assert.ok(writes[0].path.endsWith('/chats'));
       assert.equal(writes[0].body.from, line);
       assert.deepEqual(writes[0].body.to, [other]);
-      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg' });
+      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg?v=1.2.0' });
       if (mode !== '2008') {
         assert.ok(writes[1].path.endsWith('/friend/messages'));
         assert.equal(parts[1].value, '민지 & "J" wrapped a gift for you 🎁 Reply OK to ' +

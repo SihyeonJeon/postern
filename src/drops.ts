@@ -165,7 +165,7 @@ export class Drops {
   private image(name: Illustration) {
     const path = `/img/${name}.jpg`;
     return { text: `[[img:${path}]]`, publicText: '[image]',
-      action: { kind: 'attachment' as const, media: { url: (this.config.url ?? '') + path } } };
+      action: { kind: 'attachment' as const, media: { url: `${this.config.url ?? ''}${path}?v=${dropVersion}` } } };
   }
 
   private opened(drop: Drop, now: number) {
