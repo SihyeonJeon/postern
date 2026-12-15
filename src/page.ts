@@ -129,9 +129,9 @@ function documentPage(name: string, clientCopy: string, content: string) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${name}</title>
   <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css">
-  <link rel="stylesheet" href="/page.css">
+  <link rel="stylesheet" href="/page.css?v=${dropVersion}">
   <script type="application/json" id="page-copy">${clientCopy}</script>
-  <script src="/page.js" defer></script>
+  <script src="/page.js?v=${dropVersion}" defer></script>
 </head>
 <body>
 <main>
