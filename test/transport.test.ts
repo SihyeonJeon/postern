@@ -867,10 +867,10 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.equal(await get('/o/' + token).then(response => response.text()), landing);
   assert.deepEqual(drops.counts(), before);
   const home = await get('/').then(response => response.text());
-  assert.match(home, /width="160" height="160"/);
+  assert.match(home, /width="140" height="140"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.1.1');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.2.0');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
@@ -1062,7 +1062,7 @@ test('browser panes open a shared web drop with separate sessions and four phone
   const home = await fetch(fixture.url).then(r => r.text());
   assert.match(home, /No iPhone here\? <a href="#tester">Try it in the browser/);
   assert.match(home, /Phone counts/);
-  assert.match(home, /<h1>Postern<\/h1>\s*<img class="gift-hero" src="\/img\/arrived.jpg"/);
+  assert.match(home, /<h1>Postern<\/h1>\s*<img class="gift-hero" src="\/img\/arrived\.webp"/);
   assert.match(home, /Photos work by iMessage only\./);
   assert.match(home, /Last five phone turns \(redacted\)/);
   assert.doesNotMatch(home, /vault/i);
@@ -1319,3 +1319,38 @@ for (const mode of ['accepted', 'no question', '2008', 'text failure', 'unknown'
     assert.equal(calls, 0);
   });
 }
+
+test('Postern home and claims serve WebP heroes, Fredoka and the scoped light layout', async t => {
+  const store = new MemoryStore();
+  const drops = store.enableDrops({ key: 'layout-fixture', line });
+  const fixture = await app(t, { store });
+  const get = (path: string) => fetch(fixture.url + path);
+  for (const name of ['arrived', 'unwrapped', 'locked', 'opened']) {
+    const asset = await get('/img/' + name + '.webp');
+    assert.equal(asset.status, 200);
+    assert.equal(asset.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await asset.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+  }
+  assert.equal((await get('/img/test.webp')).status, 404);
+  assert.equal((await get('/fonts/Fredoka-SemiBold.woff2')).headers.get('content-type'), 'font/woff2');
+  assert.match(await (await get('/fonts/LICENSE-Fredoka.txt')).text(), /SIL OPEN FONT LICENSE/);
+  const home = await (await get('/')).text();
+  assert.match(home, /<body class="postern">/);
+  assert.match(home, /<a class="start" [^>]+>Text START<\/a>/);
+  assert.match(home, /<ol class="steps">/);
+  assert.equal(home.match(/<span class="n">\d<\/span>/g)?.length, 3);
+  assert.match(home, /or add To: and their number/);
+  assert.match(home, /Notes without labels are read by an AI model/);
+  assert.match(home, /<span id="version">1\.2\.0<\/span>/);
+  const css = await (await get('/page.css')).text();
+  assert.doesNotMatch(css, /\.claim|#FBF5EC/i);
+  assert.match(css, /--page: #FFFFFF/);
+  const { dropPage } = await import('../src/page.ts');
+  const live = dropPage(line, drops.publicCounts(), 'ABCD', 'live', 'Minji');
+  assert.match(live, /<body class="postern">/);
+  assert.match(live, /arrived\.webp.*>\s*<h1>A gift is waiting for you<\/h1>/);
+  assert.match(live, /Minji wrapped something for you with Postern\./);
+  assert.match(live, /🎁 Unwrap<\/a><p class="fallback">Messages opens with a short text ready\./);
+  const opened = dropPage(line, drops.publicCounts(), 'ABCD', Date.UTC(2026, 11, 15));
+  assert.match(opened, /unwrapped\.webp.*>\s*<h1>This gift was unwrapped<\/h1>/);
+});

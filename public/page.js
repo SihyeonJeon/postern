@@ -141,7 +141,7 @@ function startForm(form) {
 
 function startPage() {
   if (labels.claim) return;
-  if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) document.querySelector('header > div > .fallback')?.setAttribute('hidden', '');
+  if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) document.querySelector('body:not(.postern) header > div > .fallback')?.setAttribute('hidden', '');
   const refresh = () => {
     read('/api/counts').then(updateCounts).catch(() => {});
     read('/api/turns').then(showTurns).catch(() => {});

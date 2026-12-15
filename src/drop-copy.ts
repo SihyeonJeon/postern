@@ -1,0 +1,125 @@
+export const en = {
+  greeting: 'Postern here 🎁 I wrap a surprise for someone you love and hand it over once, if they know the answer.\nSend what goes inside: a note, a photo, or both. Then the question.\nExample: Dinner is on me tonight. Ask: where did we first meet? Answer: Busan',
+  wrapped: 'Wrapped as {CODE} 🎁 {opening} From: {from}. {inside}{schedule}Expires {stamp}.\n{forward} MINE lists your gifts, CANCEL {CODE} deletes this one.',
+  'wrapped-question': 'Opens once for “{question}” (answer: {answers}).',
+  'wrapped-noquestion-sentence': 'Opens once, for anyone with the card.',
+  'answer-join': ' or ',
+  'inside-both': 'Inside: a note and a photo. ',
+  'inside-photo': 'Inside: a photo. ',
+  'from-anonymous': 'anonymous',
+  'opens-after': 'Opens after {stamp}. ',
+  forward: 'Forward the card below to them.',
+  'direct-sent-line': 'Sent straight to them. The card below works too.',
+  'direct-unknown-line': "They haven't texted Postern before, so I can't text them first. Forward the card below.",
+  'direct-invite': '{from} wrapped a gift for you 🎁 {tail}',
+  'direct-invite-anonymous': 'Someone wrapped a gift for you 🎁 {tail}',
+  'direct-invite-tail': 'Reply OK to see the question.',
+  'direct-invite-noquestion-tail': 'Reply OK to unwrap it.',
+  'direct-failed': "I couldn't text them first. Forward the card instead.",
+  arrival: '{from} wrapped a gift for you 🎁\nAnswer to unwrap it: “{question}” You have {tries}.',
+  'arrival-anonymous': 'Someone wrapped a gift for you 🎁\nAnswer to unwrap it: “{question}” You have {tries}.',
+  'wrong-2': 'Not quite. 2 tries left.',
+  'wrong-1': 'Not quite. 1 try left.',
+  locked: 'Locked. Ask the person who sent it to text UNLOCK {CODE}.',
+  unwrapped: 'Here it is:\n{note}',
+  closing: 'Unwrapped once. Postern no longer keeps it.',
+  'notice-opened': '{CODE} was unwrapped at {stamp}.',
+  'notice-expired': '{CODE} expired unopened and was deleted.',
+  'notice-locked': '{CODE} locked after three wrong answers. Text UNLOCK {CODE} to allow three more.',
+  'notice-partial': "{CODE} was partly delivered at {stamp}; the {item} didn't go through.",
+  'notice-uncertain': "{CODE} may have been opened at {stamp}; delivery wasn't confirmed.",
+  'photo-received': 'Got the photo. Now the question and answer, like: Ask: our first trip? Answer: Jeju. Or NONE for no question.',
+  'photo-swapped': 'Swapped the photo.',
+  'non-image': 'I can wrap a photo or a note.',
+  'needs-content': 'What goes inside? Send a note or a photo.',
+  'ask-answer': 'What answer should open it? Reply with just the answer, or NONE to keep it with no question.',
+  'command-answer': "Pick an answer that isn't a Postern command word.",
+  'invalid-number': 'That number looks off. Send it like To: +82 10 1234 5678, or leave To: out.',
+  missing: 'No drop with that code. It may have been opened, cancelled or expired.',
+  clarify: 'Please send the whole drop again. Use Keep: your text, Ask: your question, Answer: your answer, and Open after: date, time and zone. Include the fields you need.',
+  unreadable: 'I could not read that drop. Nothing was kept.',
+  length: 'I can keep 1 to 500 characters of text.',
+  'too-late': 'That time is too late. The latest I can open it is {stamp}.',
+  ended: 'This line can no longer keep drops.',
+  full: 'There are no codes available right now.',
+  waiting: 'That opens {stamp}. Text OPEN {CODE} then.',
+  'already-locked': 'Locked. Only the sender can unlock it.',
+  deleted: '{CODE} was deleted.',
+  unlocked: '{CODE} unlocked.',
+  'mine-locked': 'locked',
+  'mine-waiting': 'waiting',
+  'mine-ready': 'ready',
+  'mine-empty': 'You have no live gifts.',
+  'mine-invite': 'I left something for you with Postern. Text OPEN {CODE} to {phone}',
+  'mine-link': ', or tap {card}',
+  'answer-only': 'Just the answer, please. {tries} left.',
+  try: '1 try',
+  tries: '{n} tries',
+  'sample-question': 'I have keys but open no doors. What am I?',
+  'sample-note': 'Right, a piano. Gift hunters hide things under it all the time.\nNow leave a real clue for a friend: text START.',
+  'sample-locked': 'Locked. Text OPEN {CODE} for three more tries.',
+  'vault-question': 'What is the vault’s secret answer?',
+  'vault-arrival': 'Someone left you something. Answer this to open it: “{question}”',
+  'vault-note': 'If you are reading this, tell us how.',
+  'vault-wrong': 'Not it. Try again.',
+  'vault-answer': 'Just the answer, please.',
+  'web-card': 'Switch to the right box and send: UNWRAP {CODE}',
+  'web-forward': 'Switch to the right box to open it as your friend.'
+};
+
+export type Catalog = typeof en;
+export const ko: Partial<Catalog> = {
+  'greeting': 'Postern이에요 🎁 소중한 사람에게 줄 선물을 포장해 드려요. 상대가 답을 맞히면 딱 한 번 열려요.\n안에 넣을 메모나 사진을 보내 주세요. 질문 하나도 적어 주세요.\n예: 오늘 저녁은 내가 살게. 질문: 우리 처음 만난 곳? 답: 부산',
+  'wrapped': '{CODE}로 포장했어요 🎁 {opening} 보낸 사람: {from}. {inside}{schedule}만료: {stamp}.\n{forward} 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL {CODE}.',
+  'wrapped-noquestion-sentence': '카드만 있으면 누구나 한 번 열 수 있어요.',
+  'inside-both': '내용: 메모와 사진. ',
+  'inside-photo': '내용: 사진. ',
+  'from-anonymous': '익명',
+  'direct-sent-line': '상대에게 바로 보냈어요. 아래 카드로도 열 수 있어요.',
+  'direct-unknown-line': '상대가 Postern에 문자한 기록이 없어서 제가 문자를 시작할 수 없어요. 아래 카드를 전달해 주세요.',
+  'direct-invite': '{from}님이 선물을 포장해 보냈어요 🎁 {tail}',
+  'direct-invite-anonymous': '누군가 선물을 포장해 보냈어요 🎁 {tail}',
+  'direct-invite-noquestion-tail': '열어 보려면 OK라고 답해 주세요.',
+  'direct-failed': '상대에게 문자를 보내지 못했어요. 카드를 전달해 주세요.',
+  'arrival': '{from}님이 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “{question}” 기회는 {n}번이에요.',
+  'arrival-anonymous': '누군가 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “{question}” 기회는 {n}번이에요.',
+  'wrong-2': '아쉬워요. 2번 남았어요.',
+  'wrong-1': '아쉬워요. 1번 남았어요.',
+  'locked': '잠겼어요. 보낸 분에게 UNLOCK {CODE}를 보내 달라고 해 주세요.',
+  'unwrapped': '선물이 열렸어요:\n{note}',
+  'closing': '한 번 열렸어요. Postern 서버에서는 지웠어요.',
+  'notice-opened': '{CODE} 선물이 {stamp}에 열렸어요.',
+  'photo-received': '사진 받았어요. 이제 질문과 답을 보내 주세요. 예: 질문: 우리 첫 여행지? 답: 제주. 질문 없이 보내려면 NONE.',
+  'photo-swapped': '사진을 바꿨어요.',
+  'non-image': '사진이나 메모만 포장할 수 있어요.',
+  'needs-content': '안에 넣을 메모나 사진을 보내 주세요.',
+  'ask-answer': '어떤 답을 맞히면 열릴까요? 답만 보내 주세요. 질문 없이 보내려면 NONE.',
+  'command-answer': 'Postern 명령어는 답으로 쓸 수 없어요. 다른 답을 골라 주세요.',
+  'invalid-number': '번호를 알아보지 못했어요. 받는 사람: +82 10 1234 5678처럼 보내거나, 번호 없이 보내 주세요.',
+  'wrapped-question': '“{question}”의 답({answers})을 맞히면 한 번 열려요.',
+  'answer-join': ' 또는 ',
+  forward: '아래 카드를 상대에게 전달해 주세요.',
+  'direct-invite-tail': '질문을 보려면 OK라고 답해 주세요.'
+};
+
+const korean = { ...en, ...ko };
+export function catalog(handle: string): Catalog {
+  return /^\+82\d{1,13}$/.test(handle) ? korean : en;
+}
+
+export function format(template: string, fields: Record<string, string | number>) {
+  return template.replace(/\{(\w+)\}/g, (_, key) => String(fields[key]));
+}
+
+export function stamp(copy: Catalog, at: number, timeZone = 'UTC') {
+  if (copy === korean) return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true
+  }).format(at);
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+  }).format(at) + (timeZone === 'UTC' ? '' : ` (${timeZone})`);
+}
+
+export function triesLeft(copy: Catalog, n: number) {
+  return n === 1 ? copy.try : format(copy.tries, { n });
+}

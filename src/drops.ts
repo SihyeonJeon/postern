@@ -6,26 +6,21 @@ import type { Prepared, Extractor } from './drop-parser.ts';
 import { handleKey } from './webhook.ts';
 import type { Event, OutboundAction } from './types.ts';
 
-export const dropVersion = '1.1.1';
+import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
+import type { Catalog } from './drop-copy.ts';
+
+export const dropVersion = '1.2.0';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
-export const greeting = 'Postern here 🎁 I wrap a surprise for someone you love and hand it over once, if they know the answer.\nSend what goes inside: a note, a photo, or both. Then the question.\nExample: Dinner is on me tonight. Ask: where did we first meet? Answer: Busan';
-const askPhoto = 'Got the photo. Now the question and answer, like: Ask: our first trip? Answer: Jeju. Or NONE for no question.';
-const wrong = (used: number) => used === 1 ? 'Not quite. 2 tries left.' : 'Not quite. 1 try left.';
+export const greeting = en.greeting;
 const history = 30 * 24 * 3_600_000;
 const setupWindow = 180_000;
-const askAnswer = 'What answer should open it? Reply with just the answer, or NONE to keep it with no question.';
-const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTION|QUESTION)$/i;
-const commands = new Set(['start', 'stop', 'mine', 'none', 'open', 'cancel', 'unlock']);
-const missing = 'No drop with that code. It may have been opened, cancelled or expired.';
-const clarify = 'Please send the whole drop again. Use Keep: your text, Ask: your question, Answer: your answer, and Open after: date, time and zone. Include the fields you need.';
+const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTION|QUESTION|네|응|질문|시작)$/i;
+const commands = new Set(['start', 'stop', 'mine', 'none', 'open', 'cancel', 'unlock',
+  'ok', 'yes', 'question', 'give me the question', '네', '응', '질문', '시작']);
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
-const standing = {
-  SAMPLE: { question: 'I have keys but open no doors. What am I?', answers: ['piano', 'keyboard', 'a piano', 'a keyboard'],
-    content: 'Right, a piano. Gift hunters hide things under it all the time.\nNow leave a real clue for a friend: text START.' },
-  VAULT: { question: 'What is the vault’s secret answer?', content: 'If you are reading this, tell us how.' }
-};
+const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard'];
 type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
@@ -38,9 +33,9 @@ export type Direct = {
   success: { text: string; publicText: string }; chat?: string; dispatching?: boolean;
 };
 type Result = { direct?: Direct; releaseId?: string; input?: string; replies: Reply[] };
-const stamp = (at: number, timeZone = 'UTC') => new Intl.DateTimeFormat('en-GB', {
-  timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
-}).format(at) + (timeZone === 'UTC' ? '' : ` (${timeZone})`);
+function ownerCopy(drop: Drop) {
+  return drop.source === 'linq' ? catalog(drop.owner.slice('linq:'.length)) : en;
+}
 
 export class Drops {
   private crypto;
@@ -175,12 +170,14 @@ export class Drops {
 
   private opened(drop: Drop, now: number) {
     this.db.prepare('INSERT INTO unwrapped VALUES (?, ?)').run(drop.code, now);
-    this.notice(drop, 'opened', `was unwrapped at ${stamp(now)}.`, now);
+    this.notice(drop, 'opened', now);
   }
 
-  private notice(drop: Drop, kind: string, line: string, now: number) {
+  private notice(drop: Drop, kind: 'opened' | 'locked' | 'expired' | 'partial' | 'uncertain', now: number, item = '') {
     if (this.isStopped(drop.owner)) return;
-    const reply = { text: `${drop.code} ${line}`, publicText: `[code] ${line.replaceAll(drop.code, '[code]')}` };
+    const copy = ownerCopy(drop);
+    const text = format(copy[`notice-${kind}`], { CODE: drop.code, stamp: stamp(copy, now), item });
+    const reply = { text, publicText: text.replaceAll(drop.code, '[code]') };
     const image = kind === 'opened' ? this.image('opened') : undefined;
     if (drop.source === 'linq') {
       const plan: OutboundAction[] = [];
@@ -201,7 +198,7 @@ export class Drops {
 
   private invitation(code: string, source: Event['source'], redacted: boolean) {
     const token = redacted ? '[code]' : code;
-    if (source === 'web') return `Switch to the right box and send: UNWRAP ${token}`;
+    if (source === 'web') return format(en['web-card'], { CODE: token });
     return redacted ? '[link]/[code]' : `${this.config.url}/o/${code}`;
   }
 
@@ -209,8 +206,9 @@ export class Drops {
     const card = this.invitation(drop.code, drop.source, redacted);
     if (drop.source === 'web') return card;
     const token = redacted ? '[code]' : drop.code;
-    return `I left something for you with Postern. Text OPEN ${token} to ${redacted ? '[phone]' : this.config.line}` +
-      (this.config.url ? `, or tap ${card}` : '');
+    const copy = ownerCopy(drop);
+    return format(copy['mine-invite'], { CODE: token, phone: redacted ? '[phone]' : this.config.line }) +
+      (this.config.url ? format(copy['mine-link'], { card }) : '');
   }
 
   sweep(now: number) {
@@ -219,7 +217,7 @@ export class Drops {
     for (const drop of this.db.prepare('SELECT * FROM drops WHERE expiry <= ? AND releasing = 0').all(now) as unknown as Drop[]) {
       this.remove(drop);
       if (drop.source === 'linq') this.count('expired');
-      this.notice(drop, 'expired', 'expired unopened and was deleted.', now);
+      this.notice(drop, 'expired', now);
     }
   }
 
@@ -227,7 +225,7 @@ export class Drops {
   async prepare(event: Event, now: number) {
     if (event.kind !== 'message' || event.chat.group !== false || !event.text.trim()) return;
     const text = event.text.trim();
-    if (/^(?:(?:🎁\s*)?(?:OPEN|UNWRAP)\s+\S+|STOP|START|MINE|NONE)$/i.test(text)) return;
+    if (/^(?:(?:🎁\s*)?(?:OPEN|UNWRAP|열기)\s+\S+|STOP|START|시작|MINE|NONE)$/i.test(text)) return;
     const owner = event.source === 'web' ? event.chat.id : `linq:${handleKey(event.speaker.handle)}`;
     const state = this.state(owner);
     const draft = this.draft(owner, now)?.setup;
@@ -244,14 +242,19 @@ export class Drops {
     const state = this.state(owner);
     const text = event.text.trim();
     const upper = text.toUpperCase();
+    const copy = event.source === 'linq' ? catalog(handleKey(event.speaker.handle)) : en;
+    const wrong = (used: number) => used === 1 ? copy['wrong-2'] : copy['wrong-1'];
     const hasAttachment = Boolean(event.attachments.length || event.nonTextParts);
     if (event.source !== 'linq' || !hasAttachment) photo = undefined;
     const result: Result = { replies: [] };
     const reply = (message: string, publicText = message) => result.replies.push({ text: message, publicText });
     const image = (name: Illustration) => result.replies.push(this.image(name));
+    const codeReply = (template: string, code: string, fields = {}) =>
+      reply(format(template, { ...fields, CODE: code }), format(template, { ...fields, CODE: '[code]' }));
     const question = (value: string, tries: number, from?: string) => {
       image('arrived');
-      const prompt = (q: string, name = 'Someone') => `${name} wrapped a gift for you 🎁\nAnswer to unwrap it: “${q}” You have ${tries} ${tries === 1 ? 'try' : 'tries'}.`;
+      const prompt = (q: string, name?: string) => format(name ? copy.arrival : copy['arrival-anonymous'],
+        { question: q, from: name ?? '', tries: triesLeft(copy, tries), n: tries });
       reply(prompt(value, from), prompt('[question]', from ? '[name]' : undefined));
     };
     const save = () => this.db.prepare('INSERT INTO drop_state VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET value = excluded.value')
@@ -275,7 +278,7 @@ export class Drops {
     }
     const directCode = event.source === 'linq' && !hasAttachment && directReply.test(text)
       ? this.latest(event.speaker.handle, now) : undefined;
-    if (upper.replace(/^🎁\s*/u, '') === 'START' && !hasAttachment) {
+    if (/^(?:🎁\s*)?(?:START|시작)$/u.test(upper) && !hasAttachment) {
       if (draft) clearDraft();
       delete state.stopped;
       delete state.pending;
@@ -283,7 +286,7 @@ export class Drops {
       save();
       if (!directCode && (state.mutedUntil ?? 0) <= now) {
         result.input = 'START';
-        reply(greeting);
+        reply(copy.greeting);
       }
       if (!directCode) return result;
     }
@@ -291,13 +294,13 @@ export class Drops {
 
     if (hasAttachment && (event.source !== 'linq' || !photo || state.pending)) {
       result.input = event.attachments.length ? '[photo]' : state.pending ? '[answer]' : '[kept text]';
-      reply('I can wrap a photo or a note.');
+      reply(copy['non-image']);
       return result;
     }
 
     // An explicit command can leave an answer step. A bare token while pending is an answer.
     const command = directCode ? 'OPEN ' + directCode : hasAttachment ? '' : upper.replace(/^🎁\s*/u, '');
-    const open = (state.pending ? new RegExp(`^(?:OPEN|UNWRAP)\\s+(${codePattern})$`) : /^(?:OPEN|UNWRAP)\s+(\S+)$/u).exec(command);
+    const open = (state.pending ? new RegExp(`^(?:OPEN|UNWRAP|열기)\\s+(${codePattern})$`) : /^(?:OPEN|UNWRAP|열기)\s+(\S+)$/u).exec(command);
     const manage = new RegExp(`^(CANCEL|UNLOCK)\\s+(${codePattern})$`).exec(hasAttachment ? '' : upper);
     const bare = !draft && !state.pending && !state.clarify && new RegExp(`^(?:[${alphabet}]{4}|SAMPLE|VAULT)$`, 'i').test(command);
     if (open || bare) {
@@ -309,27 +312,26 @@ export class Drops {
       const drop = this.drop(code);
       if (code === 'SAMPLE' || code === 'VAULT') {
         state.pending = { code, id: code };
-        if (code === 'SAMPLE') question(standing.SAMPLE.question, 3);
-        else reply(`Someone left you something. Answer this to open it: “${standing.VAULT.question}”`,
-          'Someone left you something. Answer this to open it: “[question]”');
+        if (code === 'SAMPLE') question(copy['sample-question'], 3);
+        else reply(format(copy['vault-arrival'], { question: copy['vault-question'] }),
+          format(copy['vault-arrival'], { question: '[question]' }));
       } else if (!drop || drop.source !== event.source || drop.expiry <= now) {
         state.guesses = (state.guesses ?? []).filter(at => at > now - hour);
         state.guesses.push(now);
         if (state.guesses.length >= 5) {
           state.mutedUntil = now + hour;
           state.guesses = [];
-        } else reply(missing);
+        } else reply(copy.missing);
       } else if (drop.tries >= 3) {
-        reply('Locked. Only the sender can unlock it.');
+        reply(copy['already-locked']);
       } else {
         const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
         if (setup.opens !== undefined && setup.opens > now) {
-          const when = stamp(setup.opens, setup.zone);
-          reply(`That opens ${when}. Text OPEN ${code} then.`, `That opens ${when}. Text OPEN [code] then.`);
+          codeReply(copy.waiting, code, { stamp: stamp(copy, setup.opens, setup.zone) });
         } else if (setup.question) {
           state.pending = { code, id: drop.id };
           question(setup.question, 3 - drop.tries, setup.from);
-        } else result.releaseId = this.release(setup, result.replies, now, drop);
+        } else result.releaseId = this.release(copy, setup, result.replies, now, drop);
       }
       save();
     } else if (manage || (!hasAttachment && upper === 'MINE')) {
@@ -338,21 +340,21 @@ export class Drops {
       if (manage) {
         const [, command, code] = manage;
         const drop = this.drop(code);
-        if (!drop || drop.owner !== owner || drop.expiry <= now) reply(missing);
+        if (!drop || drop.owner !== owner || drop.expiry <= now) reply(copy.missing);
         else if (command === 'CANCEL') {
           this.remove(drop);
-          reply(`${code} was deleted.`, '[code] was deleted.');
+          codeReply(copy.deleted, code);
         } else {
           this.db.prepare('UPDATE drops SET tries = 0 WHERE id = ?').run(drop.id);
-          reply(`${code} unlocked.`, '[code] unlocked.');
+          codeReply(copy.unlocked, code);
         }
       } else {
         const live = this.db.prepare('SELECT * FROM drops WHERE owner = ? AND expiry > ? AND releasing = 0 ORDER BY rowid').all(owner, now) as unknown as Drop[];
         const list = (redacted: boolean) => live.map(drop => {
           const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
-          const stateLabel = drop.tries >= 3 ? 'locked' : (setup.opens ?? 0) > now ? 'waiting' : 'ready';
+          const stateLabel = drop.tries >= 3 ? copy['mine-locked'] : (setup.opens ?? 0) > now ? copy['mine-waiting'] : copy['mine-ready'];
           return `${redacted ? '[code]' : drop.code} · ${stateLabel}${setup.question ? ` · ${redacted ? '[question]' : setup.question}` : ''}\n${this.forwardText(drop, redacted)}`;
-        }).join('\n') || 'You have no live gifts.';
+        }).join('\n') || copy['mine-empty'];
         reply(list(false), list(true));
       }
     } else if (state.pending) {
@@ -361,46 +363,45 @@ export class Drops {
       const drop = this.drop(code);
       if (code !== 'SAMPLE' && code !== 'VAULT' && (!drop || drop.id !== id || drop.expiry <= now)) {
         delete state.pending;
-        reply(missing);
+        reply(copy.missing);
       } else if (drop && drop.tries >= 3) {
-        reply('Locked. Only the sender can unlock it.');
+        reply(copy['already-locked']);
       } else if (code === 'SAMPLE' && state.pending.sampleTries === 3) {
-        reply('Locked. Text OPEN SAMPLE for three more tries.', 'Locked. Text OPEN [code] for three more tries.');
+        codeReply(copy['sample-locked'], code);
       } else if (Array.from(event.text).length > 60 || /[\r\n\u0085\u2028\u2029]/u.test(event.text)) {
-        reply(this.answerOnly(state.pending));
+        reply(this.answerOnly(state.pending, copy));
       } else {
         const answer = normalized(text);
         if (code === 'VAULT') {
           if (event.source === 'linq') this.count('vaultAttempts');
           if (timingSafeEqual(createHash('sha256').update(answer).digest(), this.vault)) {
             if (event.source === 'linq') this.count('vaultOpened');
-            reply(`Here it is:\n${standing.VAULT.content}`, 'Here it is:\n[kept text]');
-          } else reply('Not it. Try again.');
+            reply(format(copy.unwrapped, { note: copy['vault-note'] }), format(copy.unwrapped, { note: '[kept text]' }));
+          } else reply(copy['vault-wrong']);
         } else if (code === 'SAMPLE') {
-          if (standing.SAMPLE.answers.includes(answer)) {
+          if (sampleAnswers.includes(answer)) {
             delete state.pending;
-            this.release(standing.SAMPLE, result.replies, now);
+            this.release(copy, { content: copy['sample-note'] }, result.replies, now);
           } else {
             state.pending.sampleTries = (state.pending.sampleTries ?? 0) + 1;
             if (state.pending.sampleTries === 3) {
               image('locked');
-              reply('Locked. Text OPEN SAMPLE for three more tries.', 'Locked. Text OPEN [code] for three more tries.');
+              codeReply(copy['sample-locked'], code);
             } else reply(wrong(state.pending.sampleTries));
           }
         } else if (drop) {
           const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
           if (answer && setup.answer!.split('/').some(option => normalized(option) === answer)) {
             if (drop.source === 'web') delete state.pending;
-            result.releaseId = this.release(setup, result.replies, now, drop);
+            result.releaseId = this.release(copy, setup, result.replies, now, drop);
           } else {
             const tries = drop.tries + 1;
             this.db.prepare('UPDATE drops SET tries = ? WHERE id = ?').run(tries, drop.id);
             if (tries === 3) {
               if (drop.source === 'linq') this.count('locked');
-              this.notice(drop, 'locked', `locked after three wrong answers. Text UNLOCK ${code} to allow three more.`, now);
+              this.notice(drop, 'locked', now);
               image('locked');
-              reply(`Locked. Ask the person who sent it to text UNLOCK ${code}.`,
-                'Locked. Ask the person who sent it to text UNLOCK [code].');
+              codeReply(copy.locked, code);
             } else reply(wrong(tries));
           }
         }
@@ -413,7 +414,7 @@ export class Drops {
       let setup: Gift | undefined;
       if (!answering && invalidDestination(text)) {
         result.input += ' To: [phone]';
-        reply('That number looks off. Send it like To: +82 10 1234 5678, or leave To: out.');
+        reply(copy['invalid-number']);
         return result;
       }
       const none = upper === 'NONE' && Boolean(previous || photo);
@@ -465,37 +466,37 @@ export class Drops {
       const options = setup?.answer?.split('/').map(option => option.trim());
       const invalid = options?.some(option => !normalized(option) || Array.from(option).length > 60 || /[\r\n\u0085\u2028\u2029]/u.test(option));
       if (options?.some(option => commands.has(normalized(option)))) {
-        reply("Pick an answer that isn't a Postern command word.");
+        reply(copy['command-answer']);
       } else if (!setup) {
         if (!state.clarify) {
           state.clarify = true;
-          reply(clarify);
+          reply(copy.clarify);
         } else {
           delete state.clarify;
-          reply('I could not read that drop. Nothing was kept.');
+          reply(copy['unreadable']);
         }
         save();
-      } else if (Array.from(setup.content).length > 500) reply('I can keep 1 to 500 characters of text.');
+      } else if (Array.from(setup.content).length > 500) reply(copy['length']);
       else if (setup.opens !== undefined && setup.opens >= expiry) {
-        reply(`That time is too late. The latest I can open it is ${stamp(expiry - 60_000)}.`);
-      } else if (expiry <= now) reply('This line can no longer keep drops.');
+        reply(format(copy['too-late'], { stamp: stamp(copy, expiry - 60_000) }));
+      } else if (expiry <= now) reply(copy['ended']);
       else if (setup.needsAnswer || (setup.question && (!setup.answer || invalid))) {
         delete setup.answer;
         saveDraft(setup, setup.photo || !setup.content ? setupWindow : 600_000);
-        if (swapped) reply('Swapped the photo.');
-        reply(askAnswer);
+        if (swapped) reply(copy['photo-swapped']);
+        reply(copy['ask-answer']);
       } else if (!setup.content && !setup.photo) {
         saveDraft(setup, setupWindow);
-        reply('What goes inside? Send a note or a photo.');
+        reply(copy['needs-content']);
       } else if (setup.photo && !setup.question && !none) {
         saveDraft(setup, setupWindow);
-        reply(swapped ? 'Swapped the photo.' : askPhoto);
+        reply(swapped ? copy['photo-swapped'] : copy['photo-received']);
       } else {
         delete state.clarify;
         save();
         const codeSpace = alphabet.length ** 4;
         if (Number(this.db.prepare('SELECT count(*) AS n FROM drop_codes').get()!.n) >= codeSpace) {
-          reply('There are no codes available right now.');
+          reply(copy['full']);
           return result;
         }
         let code: string;
@@ -508,26 +509,27 @@ export class Drops {
         if (event.source === 'linq') this.count('kept');
         const to = event.source === 'linq' ? setup.to : undefined;
         const known = to && this.db.prepare('SELECT 1 FROM drop_known WHERE hash = ?').get(this.handleHash(to));
-        const forward = event.source === 'web' ? 'Switch to the right box to open it as your friend.'
-          : !to ? 'Forward the card below to them.'
-          : known ? "I couldn't text them first. Forward the card instead."
-          : "They haven't texted Postern before, so I can't text them first. Forward the card below.";
-        const confirmation = (redacted: boolean, line = forward) => {
-          const token = redacted ? '[code]' : code;
-          return `Wrapped as ${token} 🎁 ` +
-            (setup.question ? `Opens once for “${redacted ? '[question]' : setup.question}” (answer: ${redacted ? '[answer]' : options!.join(' or ')}).`
-              : 'Opens once, for anyone with the card.') +
-            ` From: ${setup.from ? redacted ? '[name]' : setup.from : 'anonymous'}.` +
-            (setup.photo ? setup.content ? ' Inside: a note and a photo.' : ' Inside: a photo.' : '') +
-            (setup.opens !== undefined ? ` Opens after ${stamp(setup.opens, setup.zone)}.` : '') +
-            ` Expires ${stamp(expiry)}.\n` + line +
-            ` MINE lists your gifts, CANCEL ${token} deletes this one.`;
-        };
+        const forward = event.source === 'web' ? copy['web-forward']
+          : !to ? copy.forward : known ? copy['direct-failed'] : copy['direct-unknown-line'];
+        const confirmation = (redacted: boolean, line = forward) => format(copy.wrapped, {
+          CODE: redacted ? '[code]' : code,
+          opening: setup.question ? format(copy['wrapped-question'], {
+            question: redacted ? '[question]' : setup.question,
+            answers: redacted ? '[answer]' : options!.join(copy['answer-join'])
+          }) : copy['wrapped-noquestion-sentence'],
+          from: setup.from ? redacted ? '[name]' : setup.from : copy['from-anonymous'],
+          inside: setup.photo ? setup.content ? copy['inside-both'] : copy['inside-photo'] : '',
+          schedule: setup.opens !== undefined ? format(copy['opens-after'], { stamp: stamp(copy, setup.opens, setup.zone) }) : '',
+          stamp: stamp(copy, expiry), forward: line
+        });
         if (to && known && !this.isStopped('linq:' + to)) {
-          const sent = 'Sent straight to them. The card below works too.';
+          const sent = copy['direct-sent-line'];
+          const recipient = catalog(to);
           result.direct = {
             code, to, image: this.image('arrived').action.media.url,
-            text: `${setup.from ?? 'Someone'} wrapped a gift for you 🎁 Reply OK to ${setup.question ? 'see the question' : 'unwrap it'}.`,
+            text: format(setup.from ? recipient['direct-invite'] : recipient['direct-invite-anonymous'], {
+              from: setup.from ?? '', tail: recipient[setup.question ? 'direct-invite-tail' : 'direct-invite-noquestion-tail']
+            }),
             success: { text: confirmation(false, sent), publicText: confirmation(true, sent) }
           };
         }
@@ -540,11 +542,11 @@ export class Drops {
     return result;
   }
 
-  private answerOnly(pending: NonNullable<State['pending']>) {
-    if (pending.code === 'VAULT') return 'Just the answer, please.';
+  private answerOnly(pending: NonNullable<State['pending']>, copy: Catalog) {
+    if (pending.code === 'VAULT') return copy['vault-answer'];
     const used = pending.code === 'SAMPLE' ? pending.sampleTries : this.drop(pending.code)?.tries;
     const left = Math.max(0, 3 - (used ?? 0));
-    return `Just the answer, please. ${left} ${left === 1 ? 'try' : 'tries'} left.`;
+    return format(copy['answer-only'], { tries: triesLeft(copy, left) });
   }
 
   settleRelease(id: string, recipient: string, outcome: 'accepted' | 'failed' | 'uncertain' | 'note' | 'photo' | 'closing', now: number) {
@@ -565,13 +567,13 @@ export class Drops {
       this.count('opened');
       this.opened(drop, now);
     } else if (outcome === 'note' || outcome === 'photo') {
-      this.notice(drop, 'partial', `was partly delivered at ${stamp(now)}; the ${outcome} didn't go through.`, now);
+      this.notice(drop, 'partial', now, outcome);
     } else if (outcome === 'uncertain') {
-      this.notice(drop, 'uncertain', `may have been opened at ${stamp(now)}; delivery wasn't confirmed.`, now);
+      this.notice(drop, 'uncertain', now);
     }
   }
 
-  private release(setup: Gift, replies: Reply[], now: number, drop?: Drop) {
+  private release(copy: Catalog, setup: Gift, replies: Reply[], now: number, drop?: Drop) {
     if (drop?.source === 'linq') {
       this.db.prepare('UPDATE drops SET releasing = 1 WHERE id = ?').run(drop.id);
     } else if (drop) {
@@ -579,10 +581,10 @@ export class Drops {
       this.opened(drop, now);
     }
     replies.push(this.image('unwrapped'));
-    if (setup.content) replies.push({ text: `Here it is:\n${setup.content}`, publicText: 'Here it is:\n[kept text]' });
+    if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
     if (setup.photo) replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto' } });
     if (drop) {
-      const text = 'Unwrapped once. Postern no longer keeps it.';
+      const text = copy.closing;
       replies.push({ text, publicText: text });
     }
     return drop?.source === 'linq' ? drop.id : undefined;

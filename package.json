@@ -1,6 +1,6 @@
 {
   "name": "linq-base",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node src/main.ts",
     "test": "node --test",
-    "replay": "node scripts/replay.ts"
+    "replay": "node scripts/replay.ts",
+    "check:copy": "node scripts/check-copy.ts"
   },
   "dependencies": {
     "qrcode-generator": "2.0.4"

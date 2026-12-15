@@ -16,8 +16,9 @@ export async function pageAsset(path: string, response: ServerResponse) {
   const type = path === '/page.css' || path === '/fonts/pretendardvariable-dynamic-subset.css' ? 'text/css; charset=utf-8'
     : path === '/page.js' ? 'text/javascript; charset=utf-8'
     : /^\/img\/(?:arrived|unwrapped|locked|opened)\.jpg$/.test(path) ? 'image/jpeg'
-    : /^\/fonts\/(?:JetBrainsMono-(?:Regular|Bold)|woff2-dynamic-subset\/PretendardVariable\.subset\.\d{1,3})\.woff2$/.test(path) ? 'font/woff2'
-    : /^\/fonts\/LICENSE-(?:Pretendard|JetBrainsMono)\.txt$/.test(path) || path === '/CHANGELOG.md' ? 'text/plain; charset=utf-8'
+    : /^\/img\/(?:arrived|unwrapped|locked|opened)\.webp$/.test(path) ? 'image/webp'
+    : /^\/fonts\/(?:Fredoka-SemiBold|JetBrainsMono-(?:Regular|Bold)|woff2-dynamic-subset\/PretendardVariable\.subset\.\d{1,3})\.woff2$/.test(path) ? 'font/woff2'
+    : /^\/fonts\/LICENSE-(?:Fredoka|Pretendard|JetBrainsMono)\.txt$/.test(path) || path === '/CHANGELOG.md' ? 'text/plain; charset=utf-8'
     : null;
   if (!type) return false;
   try {
@@ -122,7 +123,7 @@ export function page(line: string, stats: Counts, version: string, breach: Retur
 `);
 }
 
-function documentPage(name: string, clientCopy: string, content: string, meta = '') {
+function documentPage(name: string, clientCopy: string, content: string, meta = '', drop = false) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -134,7 +135,7 @@ ${meta}  <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.c
   <script type="application/json" id="page-copy">${clientCopy}</script>
   <script src="/page.js?v=${dropVersion}" defer></script>
 </head>
-<body>
+<body${drop ? ' class="postern"' : ''}>
 <main>
 ${content}</main>
 <script src="https://app.merryshipmas.com/u.js" data-project="${process.env.MS_PROJECT_ID || ''}" defer></script>
@@ -229,13 +230,13 @@ function dropCta(line: string, code?: string, claim?: 'live' | number) {
     }
   }
   const label = code && !opened ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
-  const button = `<a class="start${code ? ' wide' : ''}" href="${escape(uri)}">${live ? '🎁 Unwrap' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>` +
-    (live ? '<p class="hint">Messages opens with a short text ready. Hit send, and Postern asks you one question.</p>' : '');
+  const button = `<a class="start" href="${escape(uri)}">${live ? '🎁 Unwrap' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>` +
+    (live ? '<p class="fallback">Messages opens with a short text ready. Hit send, and Postern asks you one question.</p>' : '');
   return `<div class="drop-cta">
-    ${code ? button : `<div>${button}<p class="fallback">No iPhone here? <a href="#tester">Try it in the browser</a></p></div>`}
+    ${code ? button : `${button}<p class="fallback">No iPhone here? <a href="#tester">Try it in the browser</a></p>`}
     <div class="drop-qr">
-      <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 ${size + 8} ${size + 8}" role="img" aria-label="${label}" shape-rendering="crispEdges">
-        <rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${modules}"/>
+      <svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 ${size + 8} ${size + 8}" role="img" aria-label="${label}" shape-rendering="crispEdges">
+        <rect width="100%" height="100%" fill="#fff"/><path fill="currentColor" d="${modules}"/>
       </svg>
       <p class="fallback">On a computer? Scan with your iPhone camera.</p>
     </div>
@@ -245,19 +246,19 @@ function dropCta(line: string, code?: string, claim?: 'live' | number) {
 export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>, code?: string, claim?: 'live' | number, from = 'Someone') {
   const { page: labels, web } = copy;
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed, postern: true, claim: Boolean(code) }).replace(/</g, '\\u003c');
-  const hero = '<img class="gift-hero" src="/img/arrived.jpg" alt="Postern holding a wrapped gift" width="1200" height="800">';
+  const hero = '<img class="gift-hero" src="/img/arrived.webp" alt="Postern holding a wrapped gift" width="1200" height="800">';
   const heading = !code ? `<h1>Postern</h1>
     ${hero}
     <p class="pitch">Wrap a surprise for someone you love.<br>They unwrap it by iMessage, once, if they know the answer.</p>`
     : claim === 'live' ? `${hero}
     <h1>A gift is waiting for you</h1>
     <p class="pitch">${escape(from)} wrapped something for you with Postern.</p>`
-    : typeof claim === 'number' ? `<img class="gift-hero" src="/img/unwrapped.jpg" alt="An unwrapped gift" width="800" height="800">
+    : typeof claim === 'number' ? `<img class="gift-hero" src="/img/unwrapped.webp" alt="An unwrapped gift" width="800" height="800">
     <h1>This gift was unwrapped</h1>
     <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
     : `<h1>Postern</h1>
     <p class="pitch">Someone left you something with Postern.</p>`;
-  const header = `<header${code ? ' class="claim"' : ''}>
+  const header = `<header${code ? ' data-claim' : ''}>
     ${heading}
     ${dropCta(line, code, claim)}
   </header>`;
@@ -270,7 +271,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
   <meta property="og:image:height" content="800">
   <meta name="twitter:card" content="summary_large_image">
 `;
-    return documentPage('A gift is waiting for you', clientCopy, header, meta);
+    return documentPage('A gift is waiting for you', clientCopy, header, meta, true);
   }
   const counts = {
     kept: 'drops kept', opened: 'opened', locked: 'locked', expired: 'expired'
@@ -287,13 +288,12 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
   return documentPage('Postern', clientCopy, `${header}
     <section>
       <h2>How it works</h2>
-      <ol class="ledger">
-        <li>Text START. Send a note, a photo, or both, and a question only they can answer.</li>
-        <li>Forward the gift card Postern sends you.</li>
-        <li>They tap it, send the prefilled text and answer. It unwraps once, then Postern deletes it.</li>
-        <li>First text to this number? Linq sends two setup messages before Postern replies.</li>
-        <li>Notes without Ask: and Answer: are read by an AI model to find the question.</li>
+      <ol class="steps">
+        <li><span class="n">1</span>Text START. Send a note, a photo, or both, and a question only they can answer.</li>
+        <li><span class="n">2</span>Forward the gift card Postern sends you, or add To: and their number if they have texted Postern before.</li>
+        <li><span class="n">3</span>They tap it, send the prefilled text and answer. It unwraps once, then Postern deletes it.</li>
       </ol>
+      <p class="muted">First text to this number? Linq sends two setup messages before Postern replies. Notes without labels are read by an AI model to find the question.</p>
     </section>
     <section id="counts">
       <h2>Phone counts</h2>
@@ -316,5 +316,5 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
       </div>
     </section>
     <footer><p><span id="version">${dropVersion}</span></p></footer>
-  `);
+  `, '', true);
 }

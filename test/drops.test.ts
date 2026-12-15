@@ -581,7 +581,9 @@ test('sender labels support Unicode, anonymous defaults, draft completion and nu
     send('MINE', handle);
     const gift = step('Keep: Private To: ' + to);
     assert.equal(gift.direct?.to, handle);
-    assert.equal(gift.direct?.text, 'Someone wrapped a gift for you 🎁 Reply OK to unwrap it.');
+    assert.equal(gift.direct?.text, handle.startsWith('+82')
+      ? '누군가 선물을 포장해 보냈어요 🎁 열어 보려면 OK라고 답해 주세요.'
+      : 'Someone wrapped a gift for you 🎁 Reply OK to unwrap it.');
   }
 });
 
@@ -676,4 +678,99 @@ test('a photo draft can receive a free-form sender attribution alone', async t =
   drops.run(name, now, await drops.prepare(name, now));
   const wrapped = drops.run(event('NONE', alice, now), now);
   assert.match(wrapped.replies[0].text, /From: Minji\. Inside: a photo\./);
+});
+
+const korean = '+821012345678';
+
+test('phone language follows each participant, including the opening receipt and the Seoul date', t => {
+  const { store, send, step, drops } = fixture();
+  t.after(() => store.close());
+  const at = Date.UTC(2026, 11, 15, 8, 42);
+  assert.equal(send('시작', alice, at)[0], greeting);
+  assert.equal(send('START', korean, at)[0],
+    'Postern이에요 🎁 소중한 사람에게 줄 선물을 포장해 드려요. 상대가 답을 맞히면 딱 한 번 열려요.\n안에 넣을 메모나 사진을 보내 주세요. 질문 하나도 적어 주세요.\n예: 오늘 저녁은 내가 살게. 질문: 우리 처음 만난 곳? 답: 부산');
+  const gift = step('오늘 저녁은 내가 살게. 질 문 ： 우리 처음 만난 곳? 정 답： 부산 / Busan', korean, at);
+  const token = gift.replies[0].text.slice(0, 4);
+  assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달해 주세요. 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL ${token}.`);
+  assert.doesNotMatch(gift.replies[0].publicText, /부산|Busan|처음|저녁/);
+  assert.match(send('열기 ' + token, bob, at)[1], /^Someone wrapped/);
+  assert.equal(send('Busan', bob, at)[1], 'Here it is:\n오늘 저녁은 내가 살게.');
+  assert.deepEqual(store.pending(1, at)[0].plan!.at(-1),
+    { kind: 'text', text: `${token} 선물이 12월 15일 오후 5:42에 열렸어요.` });
+  const web = drops.run({ ...event('시작', korean, at), source: 'web' }, at);
+  assert.equal(web.replies[0].text, greeting);
+});
+
+test('direct gifts use recipient language and aliases without passing replies to extraction', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let calls = 0;
+  const drops = store.enableDrops({ ...config, extract: async () => ++calls });
+  const send = async (text: string, who = korean) => {
+    const input = event(text, who, now);
+    return drops.run(input, now, await drops.prepare(input, now));
+  };
+  assert.match((await send('시작')).replies[0].text, /^Postern이에요/);
+  const gift = await send('Private 보낸사람： 민지 받 는 사 람 : 010-1234-5678 질문: Pet? 답: Pip', alice);
+  assert.equal(gift.direct!.to, korean);
+  assert.equal(gift.direct!.text, '민지님이 선물을 포장해 보냈어요 🎁 질문을 보려면 OK라고 답해 주세요.');
+  assert.match(gift.direct!.success.text, /Sent straight to them/);
+  assert.doesNotMatch(gift.direct!.success.publicText, /Private|민지|1234|Pet|Pip/);
+  drops.delivered(gift.direct!);
+  for (const alias of ['네', ' 응 ', '🎁 질문', '시작', 'OK', '열기 ' + gift.direct!.code]) {
+    const result = await send(alias);
+    assert.equal(result.replies[1].text, '민지님이 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “Pet?” 기회는 3번이에요.');
+    assert.doesNotMatch(result.replies[1].publicText, /민지|Pet/);
+  }
+  assert.equal((await send('wrong')).replies[0].text, '아쉬워요. 2번 남았어요.');
+  assert.match((await send('네')).replies[1].text, /기회는 2번이에요/);
+  const opened = await send('Pip');
+  assert.deepEqual(opened.replies.map(r => r.text), [
+    '[[img:/img/unwrapped.jpg]]', '선물이 열렸어요:\nPrivate', '한 번 열렸어요. Postern 서버에서는 지웠어요.'
+  ]);
+  assert.equal(opened.replies[1].publicText, '선물이 열렸어요:\n[kept text]');
+  drops.settleRelease(opened.releaseId!, korean, 'accepted', now);
+  assert.match((store.pending(1, now)[0].plan!.at(-1) as { text: string }).text, /was unwrapped at/);
+  assert.equal(calls, 0);
+});
+
+test('anonymous Korean invitation, English fallback, and Korean sender to an English phone', t => {
+  const { store, send, step } = fixture();
+  t.after(() => store.close());
+  assert.equal(send('MINE', korean)[0], 'You have no live gifts.');
+  const gift = step('Clue To: ' + korean + ' Ask: Dog? Answer: Oscar');
+  assert.equal(gift.direct!.text, '누군가 선물을 포장해 보냈어요 🎁 질문을 보려면 OK라고 답해 주세요.');
+  assert.equal(send('OPEN ' + gift.direct!.code, korean)[1], '누군가 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “Dog?” 기회는 3번이에요.');
+  send('시작', korean);
+  const direct = step('메모 보낸 사람: 소희 받는 사람: ' + alice, korean).direct!;
+  assert.equal(direct.text, '소희 wrapped a gift for you 🎁 Reply OK to unwrap it.');
+  assert.match(direct.success.text, /카드만 있으면 누구나 한 번 열 수 있어요\. 보낸 사람: 소희\./);
+  assert.match(direct.success.text, /상대에게 바로 보냈어요\. 아래 카드로도 열 수 있어요\./);
+});
+
+test('both languages refuse direct reply words as answers, including alternatives', t => {
+  const { store, send, drops } = fixture();
+  t.after(() => store.close());
+  for (const word of ['OK', 'Yes', 'question', 'Give Me The Question', '네', '응', '질문', '시작']) {
+    assert.equal(send('Note Ask: Which? Answer: Rex / ' + word)[0], "Pick an answer that isn't a Postern command word.");
+    assert.equal(send('메모 질문： 무엇? 답： ' + word, korean)[0], 'Postern 명령어는 답으로 쓸 수 없어요. 다른 답을 골라 주세요.');
+  }
+  assert.equal(drops.counts().kept, 0);
+});
+
+test('Korean free text reaches one extraction call and labeled setup bypasses it', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const note = '오늘 저녁은 내가 살게.';
+  const question = '우리 처음 만난 곳?';
+  const calls: string[] = [];
+  const drops = store.enableDrops({ ...config, extract: async text => {
+    calls.push(text);
+    return { content: note, question, answers: ['부산'] };
+  } });
+  const plain = event(note + ' ' + question + ' 부산', korean, now);
+  const setup = await drops.prepare(plain, now);
+  assert.match(drops.run(plain, now, setup).replies[0].text, /“우리 처음 만난 곳\?”의 답\(부산\)/);
+  await drops.prepare(event(note + ' 질문: ' + question + ' 답: 부산', korean, now), now);
+  assert.deepEqual(calls, [plain.text]);
 });

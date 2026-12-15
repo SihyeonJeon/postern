@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Phone numbers starting with +82 receive Korean replies where translations are available. The browser tester stays in English.
+- Use Korean labels for the question, answer, sender and recipient. Send 시작 to begin or 열기 followed by a code to open a gift.
+- Setup rejects answers that match direct reply commands such as OK and YES.
+- The home and gift pages use Fredoka headings and transparent illustrations. Messages and link previews use the sky background.
+- Run `npm run check:copy` to check English and Korean copy against the language rules.
+
 ## 1.1.1
 
 - Add From to show a name on the gift and card. Leave it out to stay anonymous.

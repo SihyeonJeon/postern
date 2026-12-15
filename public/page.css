@@ -140,35 +140,79 @@ footer { font-size: 15px; color: var(--muted); }
   section, footer { max-width: 720px; }
 }
 
-.drop-cta { display: flex; }
-.drop-cta .start { align-self: flex-start; }
-@media (width < 600px) {
-  .drop-qr { display: none; }
+@media (min-width: 960px) { #tester { max-width: 1040px; } }
+
+@font-face {
+  font-family: Fredoka;
+  src: url("/fonts/Fredoka-SemiBold.woff2") format("woff2");
+  font-weight: 600;
 }
 
-.pair { display: grid; grid-template-columns: 1fr; gap: 40px; margin-top: 24px; }
+:root:has(body.postern) {
+  --page: #FFFFFF;
+  --ink: #1F2328;
+  --muted: #5F6670;
+  --rule: #E6E8EB;
+  --red: #E5484D;
+  --red-press: #CE3A3F;
+  --green: #2F7D4F;
+  --me: #0A84FF;
+  --them: #F1F3F5;
+  --field: #D0D5DA;
+}
+
+body.postern { background: var(--page); }
+.postern main { max-width: 560px; padding: 0 20px 80px; }
+.postern header { display: block; padding: 0; }
+.postern section { margin: 0; }
+.postern h1, .postern h2, .steps .n {
+  font-family: Fredoka, sans-serif;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.postern h1 { font-size: 44px; line-height: 1.1; margin: 40px 0 0; }
+.postern [data-claim] h1 { font-size: 36px; line-height: 1.15; margin: 16px 0 0; }
+.gift-hero { display: block; width: 100%; max-width: 420px; height: auto; margin: 8px auto 0; }
+.postern .pitch { font-size: 20px; line-height: 1.4; margin: 8px 0 0; overflow-wrap: anywhere; }
+.postern .start {
+  display: block;
+  max-width: 420px;
+  height: 56px;
+  line-height: 56px;
+  text-align: center;
+  padding: 0;
+  border-radius: 28px;
+  background: var(--red);
+  font-size: 18px;
+  margin: 24px 0 0;
+}
+.postern .start:hover, .postern button:hover { background: var(--red-press); }
+.postern .fallback { margin: 12px 0 0; }
+.postern .fallback a:hover { color: var(--ink); }
+.drop-qr { margin: 24px 0 0; }
+.drop-qr svg { display: block; }
+.drop-qr .fallback { font-size: 14px; }
+@media (width < 600px) { .drop-qr { display: none; } }
+
+.postern h2 { font-size: 26px; margin: 56px 0 16px; }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: grid; grid-template-columns: 40px 1fr; gap: 12px; margin: 0 0 20px; font-size: 17px; line-height: 1.45; }
+.steps .n { font-size: 26px; color: var(--red); }
+.postern .muted { font-size: 15px; }
+.postern .counts { font-family: inherit; margin: 0; }
+.postern .msg, .postern time, .postern button { font-family: inherit; }
+.postern .msg.them { background: var(--them); }
+.postern .msg.me { background: var(--me); }
+.postern input[type=text] { box-sizing: border-box; height: 44px; border-color: var(--field); }
+.postern input[type=text]:focus { border-color: var(--me); box-shadow: 0 0 0 3px rgba(10,132,255,.25); }
+.postern button { height: 44px; background: var(--red); }
+.postern footer { font-size: 14px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; margin-top: 24px; }
 .pane h3 { font-size: 17px; font-weight: 700; color: var(--muted); margin: 0 0 12px; }
-@media (min-width: 960px) { #tester { max-width: 1040px; } .pair { grid-template-columns: 1fr 1fr; } }
-
-/* Postern header: title, pitch and actions stack; QR sits beside the button with room for the browser link. */
-@media (min-width: 960px) {
-  header:has(.drop-cta) { display: block; }
-}
-.drop-cta { gap: 48px; align-items: flex-start; flex-wrap: wrap; }
-
-.gift-hero { display: block; width: 100%; max-width: 480px; height: auto; border-radius: 24px; margin: 24px 0 0; }
 .msg-img { display: block; max-width: 240px; width: 100%; height: auto; border-radius: 18px; }
 .msg-img.them { align-self: flex-start; }
-@media (max-width: 600px) { .gift-hero { max-width: 100%; } }
 
-/* Claim pages: warm paper background matching the illustrations. */
-body:has(header.claim) { background: #FBF5EC; color: #1C1B1F; }
-header.claim { padding-top: 48px; }
-header.claim h1 { margin-top: 28px; font-size: 52px; line-height: 1.05; }
-header.claim .pitch { color: #3A3A3C; }
-header.claim .drop-cta { display: block; }
-.start.wide { display: block; max-width: 480px; text-align: center; box-sizing: border-box; font-size: 21px; padding: 16px 28px; border-radius: 28px; }
-header.claim .hint { margin: 12px 0 0; max-width: 480px; font-size: 15px; line-height: 1.45; color: #6E6A64; }
-header.claim .fallback { color: #6E6A64; }
-header.claim .drop-qr { margin-top: 32px; }
-@media (max-width: 600px) { header.claim { padding-top: 24px; } header.claim h1 { font-size: 40px; } }
+@media (max-width: 600px) {
+  .postern h1 { font-size: 40px; }
+  .postern [data-claim] h1 { font-size: 32px; }
+}

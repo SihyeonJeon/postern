@@ -45,7 +45,7 @@ function parseTime(text: string, now: number) {
   } catch { /* Invalid zone or ambiguous local time. */ }
 }
 
-const labels = /(?:^|(?<=[\s.;|]))(keep|ask|question|answer|from|to|open[- ]after)\s*[:=]\s*/gi;
+const labels = /(?:^|(?<=[\s.;|]))(keep|ask|question|answer|from|to|open[- ]after|질\s*문|(?:정\s*)?답|보\s*낸\s*사\s*람|받\s*는\s*사\s*람)\s*[:：=]\s*/gi;
 
 export function phone(value: string) {
   const number = value.replace(/[ -]/g, '');
@@ -54,10 +54,14 @@ export function phone(value: string) {
   if (/^(?:\(\d{3}\)|\d{3})\d{7}$/.test(number)) return '+1' + number.replace(/[()]/g, '');
 }
 
+const aliases = new Map([
+  ['질문', 'ask'], ['답', 'answer'], ['정답', 'answer'], ['보낸사람', 'from'], ['받는사람', 'to']
+]);
+
 function setupFields(text: string) {
   const fields = [...text.matchAll(labels)];
   return fields.map((field, index) => {
-    const label = field[1].toLowerCase().replace('question', 'ask').replace('open-after', 'open after');
+    const label = aliases.get(field[1].replace(/\s/g, '')) ?? field[1].toLowerCase().replace('question', 'ask').replace('open-after', 'open after');
     const next = fields[index + 1];
     let value = text.slice(field.index + field[0].length, next?.index).trim();
     if (next) value = value.replace(['answer', 'to', 'from'].includes(label) ? /(?:[;|]+|\.)$/ : /[;|]+$/, '').trim();
@@ -116,8 +120,8 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
 export const normalized = (value: string) => caseFold(value.normalize('NFKC')).replace(/\p{P}/gu, '').trim();
 export type Extractor = (text: string, signal: AbortSignal) => Promise<unknown>;
 
-const cue = /\b(only if|only let|has to (say|know|answer)|have to (say|know|answer)|must (say|know|answer)|if (she|he|they|you) know|answer|question|ask (her|him|them))\b|\?/i;
-const challenge = /\?|\b(?:ask|answer|only let|only if|if (?:he|she|they|you) (?:knows?|can|says?|guess(?:es)?)|(?:has to|have to|must|needs? to) (?:say|know|tell|name|answer|guess)|guess|secret word|hint|question)\b/i;
+const cue = /질문|정답|답은|맞히|맞추|\b(only if|only let|has to (say|know|answer)|have to (say|know|answer)|must (say|know|answer)|if (she|he|they|you) know|answer|question|ask (her|him|them))\b|\?/i;
+const challenge = /질문|정답|답은|맞히|맞추|\?|\b(?:ask|answer|only let|only if|if (?:he|she|they|you) (?:knows?|can|says?|guess(?:es)?)|(?:has to|have to|must|needs? to) (?:say|know|tell|name|answer|guess)|guess|secret word|hint|question)\b/i;
 
 function containsAnswer(text: string, answer: string) {
   // Treat separators between alternatives as boundaries before stripping punctuation.
