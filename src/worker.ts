@@ -176,6 +176,7 @@ export class Worker {
         const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
         const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared, photo) : { replies: [], input: undefined };
         job.plan = result.replies.map(reply => reply.action ?? { kind: 'text', text: reply.text });
+        job.direct = 'direct' in result ? result.direct : undefined;
         job.dropTurn = { releaseId: 'releaseId' in result ? result.releaseId : undefined, input: result.input, replies: result.replies.map(reply => reply.publicText) };
         this.store.save(job);
       });
@@ -223,6 +224,50 @@ export class Worker {
     job.nextState = next;
     this.store.save(job);
     return 'planned';
+  }
+
+  // Until both direct sends are accepted the saved plan contains the forwarding fallback.
+  // An interrupted direct request must never repeat the illustration or suppress the sender's card.
+  private async invite(job: Job, client: LinqClient) {
+    const direct = job.direct!;
+    const drops = this.store.drops!;
+    const pair = drops.handleHash(direct.to);
+    while (!direct.dispatching && drops.canDeliver(direct, this.now())) {
+      const now = this.now();
+      const ready = this.store.reserve([pair], now);
+      if (ready > now) {
+        job.availableAt = ready;
+        this.store.save(job);
+        return false;
+      }
+      direct.dispatching = true;
+      this.store.save(job);
+      try {
+        if (!direct.chat) {
+          direct.chat = await client.directImage(direct.to, direct.image, sendKey(job.id, -2));
+          direct.dispatching = false;
+          this.store.save(job);
+          continue;
+        }
+        const recipients = await client.recipients(direct.chat);
+        if (recipients.length !== 1 || recipients[0] !== direct.to ||
+            this.store.stopQueued(direct.chat, job.id) || !drops.canDeliver(direct, this.now())) break;
+        await client.execute(direct.chat, { kind: 'text', text: direct.text }, sendKey(job.id, -3));
+      } catch {
+        break;
+      }
+      this.store.dropTransaction(() => {
+        drops.delivered(direct);
+        job.plan![0] = { kind: 'text', text: direct.success.text };
+        job.dropTurn!.replies[0] = direct.success.publicText;
+        delete job.direct;
+        this.store.save(job);
+      });
+      return true;
+    }
+    delete job.direct;
+    this.store.save(job);
+    return true;
   }
 
   private async process(job: Job) {
@@ -277,6 +322,13 @@ export class Worker {
           this.finish(job, 'complete');
           return;
         }
+        if (job.direct) {
+          if (!await this.invite(job, client)) return;
+          if (shouldSilence()) {
+            this.finish(job, 'complete');
+            return;
+          }
+        }
         // Prepare the private attachment before dispatching any release bubble.
         // A failed upload cannot deliver content to the recipient.
         const photoIndex = job.plan.findIndex(step => step.kind === 'dropPhoto');
@@ -297,7 +349,8 @@ export class Worker {
         if (action.kind === 'dropPhoto') throw new Error('Photo unavailable');
         if (countsAsSend(action)) {
           const recipients = action.kind === 'createGroup' ? action.recipients : chatRecipients;
-          pairs = [...new Set(recipients.map(recipient => JSON.stringify([handleKey(client.line), handleKey(recipient)])))];
+          pairs = [...new Set(recipients.map(recipient => this.store.drops?.handleHash(recipient) ??
+            JSON.stringify([handleKey(client.line), handleKey(recipient)])))];
           const now = this.now();
           const readyAt = this.store.reserve(pairs, now);
           if (readyAt > now) {
@@ -316,6 +369,18 @@ export class Worker {
             receipt.messageId, this.now(), receipt.optionIds);
         }
       } catch (error) {
+        const definite = error instanceof LinqHttpError && error.status < 500;
+        // cursor is persisted after each acceptance. Resume here, including after restart.
+        if (job.dropTurn?.releaseId && job.cursor > 0 && (!job.dispatching || definite)) {
+          if (job.attempts >= 3) {
+            this.finish(job, 'failed');
+            return;
+          }
+          job.availableAt = this.now() + 1000 * 2 ** job.attempts++;
+          job.dispatching = false;
+          this.store.save(job);
+          return;
+        }
         if (error instanceof LinqHttpError && error.status === 429 && job.attempts < 4) {
           job.availableAt = error.readyAt ?? this.now() + 1000 * 2 ** job.attempts;
           job.attempts++;
@@ -324,7 +389,6 @@ export class Worker {
           this.store.save(job);
           return;
         }
-        const definite = error instanceof LinqHttpError && error.status < 500;
         console.error('Outbound step failed', JSON.stringify({
           step: job.dispatching ? 'send' : 'prepare', cursor: job.cursor, attempts: job.attempts,
           status: error instanceof LinqHttpError ? error.status : undefined,

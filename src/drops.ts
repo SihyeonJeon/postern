@@ -1,12 +1,12 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { dropCrypto } from './drop-crypto.ts';
-import { parseSetup, normalized, prepareSetup } from './drop-parser.ts';
+import { invalidDestination, phone, parseSetup, normalized, prepareSetup } from './drop-parser.ts';
 import type { Prepared, Extractor } from './drop-parser.ts';
 import { handleKey } from './webhook.ts';
 import type { Event, OutboundAction } from './types.ts';
 
-export const dropVersion = '1.1.0';
+export const dropVersion = '1.1.1';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = 'Postern here 🎁 I wrap a surprise for someone you love and hand it over once, if they know the answer.\nSend what goes inside: a note, a photo, or both. Then the question.\nExample: Dinner is on me tonight. Ask: where did we first meet? Answer: Busan';
@@ -15,6 +15,7 @@ const wrong = (used: number) => used === 1 ? 'Not quite. 2 tries left.' : 'Not q
 const history = 30 * 24 * 3_600_000;
 const setupWindow = 180_000;
 const askAnswer = 'What answer should open it? Reply with just the answer, or NONE to keep it with no question.';
+const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTION|QUESTION)$/i;
 const commands = new Set(['start', 'stop', 'mine', 'none', 'open', 'cancel', 'unlock']);
 const missing = 'No drop with that code. It may have been opened, cancelled or expired.';
 const clarify = 'Please send the whole drop again. Use Keep: your text, Ask: your question, Answer: your answer, and Open after: date, time and zone. Include the fields you need.';
@@ -32,7 +33,11 @@ type Gift = Prepared & { photo?: string };
 type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' } };
 type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened';
 type Notice = { owner: string; chat: string; id: string; plan: OutboundAction[] };
-type Result = { releaseId?: string; input?: string; replies: Reply[] };
+export type Direct = {
+  code: string; to: string; image: string; text: string;
+  success: { text: string; publicText: string }; chat?: string; dispatching?: boolean;
+};
+type Result = { direct?: Direct; releaseId?: string; input?: string; replies: Reply[] };
 const stamp = (at: number, timeZone = 'UTC') => new Intl.DateTimeFormat('en-GB', {
   timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
 }).format(at) + (timeZone === 'UTC' ? '' : ` (${timeZone})`);
@@ -70,6 +75,11 @@ export class Drops {
       CREATE INDEX IF NOT EXISTS drops_expiry ON drops(expiry);
       CREATE INDEX IF NOT EXISTS drops_owner ON drops(owner);
       CREATE TABLE IF NOT EXISTS drop_state (owner TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS drop_known (hash TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS drop_direct (
+        code TEXT PRIMARY KEY REFERENCES drops(code) ON DELETE CASCADE, hash TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS drop_direct_hash ON drop_direct(hash);
       CREATE TABLE IF NOT EXISTS drop_counts (key TEXT PRIMARY KEY, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS drop_inbox (owner TEXT NOT NULL, sealed TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS drop_inbox_owner ON drop_inbox(owner);
@@ -77,6 +87,34 @@ export class Drops {
     if (!db.prepare('PRAGMA table_info(drops)').all().some(column => column.name === 'releasing')) {
       db.exec('ALTER TABLE drops ADD COLUMN releasing INTEGER NOT NULL DEFAULT 0');
     }
+    for (const { owner } of db.prepare("SELECT owner FROM drop_state WHERE owner LIKE 'linq:%'").iterate()) {
+      this.remember(String(owner).slice(5));
+    }
+  }
+
+  handleHash(handle: string) {
+    return createHmac('sha256', this.config.key)
+      .update(JSON.stringify([this.config.line, phone(handle) ?? handleKey(handle)])).digest('hex');
+  }
+
+  remember(handle: string) {
+    this.db.prepare('INSERT OR IGNORE INTO drop_known VALUES (?)').run(this.handleHash(handle));
+  }
+
+  canDeliver(direct: Direct, now: number) {
+    const drop = this.drop(direct.code);
+    return drop && drop.expiry > now && !this.isStopped('linq:' + direct.to);
+  }
+
+  delivered(direct: Direct) {
+    this.db.prepare('INSERT OR IGNORE INTO drop_direct SELECT code, ? FROM drops WHERE code = ?')
+      .run(this.handleHash(direct.to), direct.code);
+  }
+
+  private latest(handle: string, now: number) {
+    return this.db.prepare(`SELECT d.code FROM drops d JOIN drop_direct USING(code)
+      WHERE hash = ? AND d.expiry > ? AND d.releasing = 0 ORDER BY d.rowid DESC LIMIT 1`)
+      .get(this.handleHash(handle), now)?.code as string | undefined;
   }
 
   private state(owner: string): State {
@@ -113,6 +151,11 @@ export class Drops {
     if (this.db.prepare('SELECT 1 FROM drops WHERE code = ? AND expiry > ?').get(code, now)) return 'live';
     return this.db.prepare('SELECT opened FROM unwrapped WHERE code = ? AND opened > ?')
       .get(code, now - history)?.opened as number | undefined;
+  }
+
+  claimFrom(code: string) {
+    const row = this.db.prepare('SELECT id, sealed FROM drops WHERE code = ?').get(code);
+    if (row) return this.crypto.open<Gift>(String(row.sealed), String(row.id)).from;
   }
 
   releasePhoto(id: string) {
@@ -190,11 +233,13 @@ export class Drops {
     const draft = this.draft(owner, now)?.setup;
     if (draft?.needsAnswer || (draft?.question && !draft.answer) || state.pending || state.stopped || (state.mutedUntil ?? 0) > now ||
         (state.clarify && !/^keep\s*[:=]/i.test(text))) return;
-    return prepareSetup(text, now, this.config.extract);
+    return prepareSetup(text, now, directReply.test(text) ? undefined : this.config.extract);
   }
 
   run(event: Event, now: number, prepared?: Prepared, photo?: Photo): Result {
-    if (event.kind !== 'message' || event.chat.group !== false) return { replies: [] };
+    if (event.kind !== 'message') return { replies: [] };
+    if (event.source === 'linq') this.remember(event.speaker.handle);
+    if (event.chat.group !== false) return { replies: [] };
     const owner = event.source === 'web' ? event.chat.id : `linq:${handleKey(event.speaker.handle)}`;
     const state = this.state(owner);
     const text = event.text.trim();
@@ -204,10 +249,10 @@ export class Drops {
     const result: Result = { replies: [] };
     const reply = (message: string, publicText = message) => result.replies.push({ text: message, publicText });
     const image = (name: Illustration) => result.replies.push(this.image(name));
-    const question = (value: string, tries: number) => {
+    const question = (value: string, tries: number, from?: string) => {
       image('arrived');
-      const prompt = (q: string) => `Someone wrapped a gift for you 🎁\nAnswer to unwrap it: “${q}” You have ${tries} ${tries === 1 ? 'try' : 'tries'}.`;
-      reply(prompt(value), prompt('[question]'));
+      const prompt = (q: string, name = 'Someone') => `${name} wrapped a gift for you 🎁\nAnswer to unwrap it: “${q}” You have ${tries} ${tries === 1 ? 'try' : 'tries'}.`;
+      reply(prompt(value, from), prompt('[question]', from ? '[name]' : undefined));
     };
     const save = () => this.db.prepare('INSERT INTO drop_state VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET value = excluded.value')
       .run(owner, JSON.stringify(state));
@@ -228,17 +273,19 @@ export class Drops {
       for (const row of inbox) result.replies.push(this.crypto.open<Reply>(String(row.sealed), owner));
       if (inbox.length) this.db.prepare('DELETE FROM drop_inbox WHERE owner = ?').run(owner);
     }
-    if (upper === 'START' && !hasAttachment) {
+    const directCode = event.source === 'linq' && !hasAttachment && directReply.test(text)
+      ? this.latest(event.speaker.handle, now) : undefined;
+    if (upper.replace(/^🎁\s*/u, '') === 'START' && !hasAttachment) {
       if (draft) clearDraft();
       delete state.stopped;
       delete state.pending;
       delete state.clarify;
       save();
-      if ((state.mutedUntil ?? 0) <= now) {
+      if (!directCode && (state.mutedUntil ?? 0) <= now) {
         result.input = 'START';
         reply(greeting);
       }
-      return result;
+      if (!directCode) return result;
     }
     if (state.stopped || (state.mutedUntil ?? 0) > now) return result;
 
@@ -249,7 +296,7 @@ export class Drops {
     }
 
     // An explicit command can leave an answer step. A bare token while pending is an answer.
-    const command = hasAttachment ? '' : upper.replace(/^🎁\s*/u, '');
+    const command = directCode ? 'OPEN ' + directCode : hasAttachment ? '' : upper.replace(/^🎁\s*/u, '');
     const open = (state.pending ? new RegExp(`^(?:OPEN|UNWRAP)\\s+(${codePattern})$`) : /^(?:OPEN|UNWRAP)\s+(\S+)$/u).exec(command);
     const manage = new RegExp(`^(CANCEL|UNLOCK)\\s+(${codePattern})$`).exec(hasAttachment ? '' : upper);
     const bare = !draft && !state.pending && !state.clarify && new RegExp(`^(?:[${alphabet}]{4}|SAMPLE|VAULT)$`, 'i').test(command);
@@ -281,7 +328,7 @@ export class Drops {
           reply(`That opens ${when}. Text OPEN ${code} then.`, `That opens ${when}. Text OPEN [code] then.`);
         } else if (setup.question) {
           state.pending = { code, id: drop.id };
-          question(setup.question, 3 - drop.tries);
+          question(setup.question, 3 - drop.tries, setup.from);
         } else result.releaseId = this.release(setup, result.replies, now, drop);
       }
       save();
@@ -364,6 +411,11 @@ export class Drops {
       const answering = previous?.needsAnswer || (previous?.question && !previous.answer);
       result.input = photo ? '[photo]' : answering ? '[answer]' : '[kept text]';
       let setup: Gift | undefined;
+      if (!answering && invalidDestination(text)) {
+        result.input += ' To: [phone]';
+        reply('That number looks off. Send it like To: +82 10 1234 5678, or leave To: out.');
+        return result;
+      }
       const none = upper === 'NONE' && Boolean(previous || photo);
       if (none) {
         setup = { ...previous, content: previous?.content ?? '' };
@@ -384,6 +436,8 @@ export class Drops {
           if (parsed.question && !parsed.answer) delete setup.answer;
         }
       }
+      if (setup?.from) result.input += ' From: [name]';
+      if (setup?.to) result.input += ' To: [phone]';
       const swapped = Boolean(photo && previous?.photo);
       if (setup && photo) setup.photo = randomBytes(16).toString('hex');
       // Keep large ciphertext out of list, sweep and answer queries. The only
@@ -452,17 +506,31 @@ export class Drops {
         savePhoto(setup, code);
         if (draft) clearDraft();
         if (event.source === 'linq') this.count('kept');
-        const confirmation = (redacted: boolean) => {
+        const to = event.source === 'linq' ? setup.to : undefined;
+        const known = to && this.db.prepare('SELECT 1 FROM drop_known WHERE hash = ?').get(this.handleHash(to));
+        const forward = event.source === 'web' ? 'Switch to the right box to open it as your friend.'
+          : !to ? 'Forward the card below to them.'
+          : known ? "I couldn't text them first. Forward the card instead."
+          : "They haven't texted Postern before, so I can't text them first. Forward the card below.";
+        const confirmation = (redacted: boolean, line = forward) => {
           const token = redacted ? '[code]' : code;
           return `Wrapped as ${token} 🎁 ` +
             (setup.question ? `Opens once for “${redacted ? '[question]' : setup.question}” (answer: ${redacted ? '[answer]' : options!.join(' or ')}).`
               : 'Opens once, for anyone with the card.') +
+            ` From: ${setup.from ? redacted ? '[name]' : setup.from : 'anonymous'}.` +
             (setup.photo ? setup.content ? ' Inside: a note and a photo.' : ' Inside: a photo.' : '') +
             (setup.opens !== undefined ? ` Opens after ${stamp(setup.opens, setup.zone)}.` : '') +
-            ` Expires ${stamp(expiry)}.\n` + (event.source === 'web' ? 'Switch to the right box to open it as your friend.'
-              : 'Forward the card below to them.') +
+            ` Expires ${stamp(expiry)}.\n` + line +
             ` MINE lists your gifts, CANCEL ${token} deletes this one.`;
         };
+        if (to && known && !this.isStopped('linq:' + to)) {
+          const sent = 'Sent straight to them. The card below works too.';
+          result.direct = {
+            code, to, image: this.image('arrived').action.media.url,
+            text: `${setup.from ?? 'Someone'} wrapped a gift for you 🎁 Reply OK to ${setup.question ? 'see the question' : 'unwrap it'}.`,
+            success: { text: confirmation(false, sent), publicText: confirmation(true, sent) }
+          };
+        }
         reply(confirmation(false), confirmation(true));
         const card = this.invitation(code, event.source, false);
         result.replies.push({ text: card, publicText: this.invitation(code, event.source, true),
@@ -479,7 +547,7 @@ export class Drops {
     return `Just the answer, please. ${left} ${left === 1 ? 'try' : 'tries'} left.`;
   }
 
-  settleRelease(id: string, recipient: string, outcome: 'accepted' | 'failed' | 'uncertain', now: number) {
+  settleRelease(id: string, recipient: string, outcome: 'accepted' | 'failed' | 'uncertain' | 'note' | 'photo' | 'closing', now: number) {
     const drop = this.db.prepare('SELECT * FROM drops WHERE id = ? AND releasing = 1').get(id) as Drop | undefined;
     if (!drop) return;
     if (outcome === 'failed') {
@@ -496,7 +564,9 @@ export class Drops {
     if (outcome === 'accepted') {
       this.count('opened');
       this.opened(drop, now);
-    } else {
+    } else if (outcome === 'note' || outcome === 'photo') {
+      this.notice(drop, 'partial', `was partly delivered at ${stamp(now)}; the ${outcome} didn't go through.`, now);
+    } else if (outcome === 'uncertain') {
       this.notice(drop, 'uncertain', `may have been opened at ${stamp(now)}; delivery wasn't confirmed.`, now);
     }
   }

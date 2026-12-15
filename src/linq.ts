@@ -132,6 +132,17 @@ export class LinqClient {
     };
   }
 
+  // POST /chats reuses the chat for this exact line and recipient. Its first part is the illustration.
+  async directImage(to: string, url: string, idempotencyKey: string) {
+    if (!url.startsWith('https://') || to === this.line) throw new Error('Invalid direct gift');
+    const response = await this.request('POST', '/chats', {
+      from: this.line, to: [to], message: { parts: [{ type: 'media', url }], idempotency_key: idempotencyKey }
+    });
+    const { chat } = await response.json() as { chat: { id: string; is_group: boolean } };
+    if (!chat?.id || chat.is_group !== false) throw new Error('Expected a direct chat');
+    return chat.id;
+  }
+
   async createGroup(recipients: string[], text: string, idempotencyKey: string) {
     const to = [...new Set(recipients.map(handleKey))];
     if (to.length < 2 || to.length > 31 || to.includes(handleKey(this.line))) throw new Error('Invalid group recipients');

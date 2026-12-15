@@ -870,7 +870,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(home, /width="160" height="160"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.1.0');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.1.1');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
@@ -1009,11 +1009,17 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
       fixture.worker.kick();
       return store.turns(10).length >= 4;
     });
-    if (scenario === 'HTTP 400' || scenario === 'lookup failure') {
+    if (scenario === 'HTTP 400') {
+      const notes = fixture.writes().filter(r => r.body.message.parts[0].value?.startsWith('Here it is:'));
+      assert.equal(notes.length, 2);
+      assert.deepEqual(notes[0].body, notes[1].body);
+      assert.equal(fixture.writes().filter(r => r.body.message.parts[0].url?.endsWith('unwrapped.jpg')).length, 1);
+    }
+    if (scenario === 'lookup failure') {
       assert.equal(store.turns(1)[0].outcome, 'failed');
       assert.equal(drops.counts().opened, 0);
-      assert.equal(texts().length, scenario === 'HTTP 400' ? 5 : 4);
-      if (scenario === 'lookup failure') assert.equal(lookups, 3);
+      assert.equal(texts().length, 4);
+      assert.equal(lookups, 3);
       await post('check-tries', 'wrong again');
       await until(() => texts().at(-1) === 'Not quite. 1 try left.');
       await post('retry', 'Rex');
@@ -1089,12 +1095,14 @@ function mediaMessage(id: string, text = '', mime = 'image/png') {
   ] } };
 }
 
-for (const failure of ['none', 'upload', 'photo', 'closing'] as const) {
+for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
   test('photo webhook and release, failure at ' + failure, async t => {
     const store = new MemoryStore();
     const drops = store.enableDrops({ line, key: 'test', url: 'https://example.test' });
     const bytes = Buffer.from('example photo data');
-    const fixture = await app(t, { store, override: req => {
+    let clock = Date.now();
+    const rejected: { at: number; key: string }[] = [];
+    const fixture = await app(t, { store, now: () => clock, override: req => {
       if (req.path === '/file') return new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
       if (req.path.endsWith('/attachments')) return Response.json({ attachment_id: 'private-id',
         upload_url: 'https://cdn.test/upload?secret=put', http_method: 'PUT', required_headers: {} });
@@ -1105,7 +1113,9 @@ for (const failure of ['none', 'upload', 'photo', 'closing'] as const) {
           { handle: id === 'friend' ? other : person }] });
       }
       const part = req.body.message.parts[0];
-      if ((failure === 'photo' && part.attachment_id) || (failure === 'closing' && part.value?.startsWith('Unwrapped once'))) {
+      if ((failure === 'note' && part.value?.startsWith('Here it is:')) ||
+          (failure === 'photo' && part.attachment_id) || (failure === 'closing' && part.value?.startsWith('Unwrapped once'))) {
+        rejected.push({ at: clock, key: req.body.message.idempotency_key });
         return new Response(null, { status: 400 });
       }
       return new Response(null, { status: 202 });
@@ -1122,6 +1132,16 @@ for (const failure of ['none', 'upload', 'photo', 'closing'] as const) {
     await friend('claim', '🎁 unwrap ' + token);
     await until(() => store.turns(2).length === 2);
     await friend('answer', 'Rex');
+    const partial = failure !== 'none' && failure !== 'upload';
+    if (partial) {
+      for (const [index, wait] of [1000, 2000, 4000].entries()) {
+        await until(() => rejected.length === index + 1);
+        assert.equal(store.pending(1, clock + wait - 1).length, 0);
+        clock += wait;
+        assert.equal(store.pending(1, clock).length, 1);
+        fixture.worker.kick();
+      }
+    }
     await until(() => store.turns(3).length === 3);
     assert.deepEqual(fixture.calls.find(r => r.path.endsWith('/attachments'))!.body,
       { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
@@ -1138,9 +1158,24 @@ for (const failure of ['none', 'upload', 'photo', 'closing'] as const) {
       assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
     } else {
-      assert.equal(store.turns(1)[0].outcome, 'failed');
-      assert.equal(parts().length, failure === 'upload' ? 4 : failure === 'photo' ? 7 : 8);
-      assert.equal(drops.claim(token, Date.now()), 'live');
+      assert.ok(store.turns(5).some(turn => turn.outcome === 'failed'));
+      if (partial) {
+        assert.equal(rejected.length, 4);
+        assert.equal(new Set(rejected.map(r => r.key)).size, 1);
+        assert.equal(parts().filter(p => p.url?.endsWith('unwrapped.jpg')).length, 1);
+        assert.equal(parts().filter(p => p.value?.startsWith('Here it is:')).length, failure === 'note' ? 4 : 1);
+        assert.equal(parts().filter(p => p.attachment_id).length, failure === 'note' ? 0 : failure === 'photo' ? 4 : 1);
+        assert.equal(fixture.calls.filter(r => r.method === 'PUT').length, 1);
+        if (failure !== 'closing') {
+          await until(() => store.turns(4).length === 4);
+          assert.ok(parts().at(-1).value.startsWith(token + ' was partly delivered at '));
+          assert.ok(parts().at(-1).value.endsWith(`; the ${failure} didn't go through.`));
+        }
+        assert.equal(drops.claim(token, clock), undefined);
+      } else {
+        assert.equal(parts().length, 4);
+        assert.equal(drops.claim(token, clock), 'live');
+      }
       assert.equal(drops.counts().opened, 0);
       assert.equal(store.pending(10, Date.now() + 60000).length, 0);
     }
@@ -1206,3 +1241,81 @@ test('photo download accepts exactly 10 MiB and passes the timeout to the fetche
   assert.equal(photo?.type, 'image/jpeg');
   assert.equal(Buffer.byteLength(photo!.data, 'base64'), limit);
 });
+
+for (const mode of ['accepted', 'no question', '2008', 'text failure', 'unknown'] as const) {
+  test('direct gift webhook: ' + mode, async t => {
+    const store = new MemoryStore();
+    let calls = 0;
+    const drops = store.enableDrops({ line, key: 'test', url: 'https://example.test', extract: async () => ++calls });
+    const fixture = await app(t, { store, override: req => {
+      if (req.path.endsWith('/chats')) {
+        if (mode === '2008') return Response.json({ error: { code: 2008 } }, { status: 403 });
+        return Response.json({ chat: { id: 'friend', is_group: false } }, { status: 202 });
+      }
+      if (req.path.endsWith('/friend')) return Response.json({ id: 'friend', is_group: false,
+        handles: [{ handle: line, is_me: true }, { handle: other }] });
+      if (mode === 'text failure' && req.body?.message.parts[0].value?.includes('Reply OK')) {
+        throw new DOMException('timeout', 'TimeoutError');
+      }
+    } });
+    const friend = (id: string, text: string) => fixture.post(message(id, { chat: 'friend', sender: other, text }));
+    if (mode !== 'unknown') {
+      await friend('inbound', 'START');
+      await until(() => store.turns(1).length);
+    }
+    const offset = fixture.writes().length;
+    const input = 'Keep: Dinner tonight. From: 민지 & "J" To: (202) 555-0102' +
+      (mode === 'no question' ? '' : ' Ask: Pet? Answer: Rex');
+    await fixture.post(message('wrap', { text: input }));
+    await until(() => store.turns(5).length === offset + 1);
+    const writes = fixture.writes().slice(offset);
+    const parts = writes.map(w => w.body.message.parts[0]);
+    const confirmation = parts.at(-2).value;
+    const token = /Wrapped as (\w{4})/.exec(confirmation)![1];
+    assert.ok(confirmation.includes(' From: 민지 & "J".'));
+    assert.deepEqual(parts.at(-1), { type: 'link', value: 'https://example.test/o/' + token });
+    assert.ok(writes.slice(-2).every(w => w.path.endsWith('/direct/messages')));
+    assert.equal(drops.claim(token, Date.now()), 'live');
+    const card = async () => fetch(fixture.url + '/o/' + token).then(r => r.text());
+    const html = await card();
+    assert.match(html, /<p class="pitch">민지 &amp; &quot;J&quot; wrapped something for you with Postern\.<\/p>/);
+    assert.match(html, /property="og:description" content="민지 &amp; &quot;J&quot; left you something with Postern\. Tap to unwrap it in iMessage\."/);
+    assert.doesNotMatch(html, /555-0102|12025550102|Dinner tonight|Rex/);
+    if (mode === 'unknown') {
+      assert.equal(parts.length, 2);
+      assert.match(confirmation, /They haven't texted Postern before, so I can't text them first\. Forward the card below\./);
+    } else {
+      assert.ok(writes[0].path.endsWith('/chats'));
+      assert.equal(writes[0].body.from, line);
+      assert.deepEqual(writes[0].body.to, [other]);
+      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg' });
+      if (mode !== '2008') {
+        assert.ok(writes[1].path.endsWith('/friend/messages'));
+        assert.equal(parts[1].value, '민지 & "J" wrapped a gift for you 🎁 Reply OK to ' +
+          (mode === 'no question' ? 'unwrap it.' : 'see the question.'));
+      }
+      if (mode === '2008' || mode === 'text failure') {
+        assert.match(confirmation, /I couldn't text them first\. Forward the card instead\./);
+        await friend('fallback', 'START');
+        await until(() => fixture.writes().at(-1)?.body.message.parts[0].value?.startsWith('Postern here'));
+        assert.equal(drops.claim(token, Date.now()), 'live');
+      } else {
+        assert.match(confirmation, /Sent straight to them\. The card below works too\./);
+        await friend('ok', ' 🎁 ok ');
+        if (mode === 'accepted') {
+          await until(() => fixture.writes().at(-1)?.body.message.parts[0].value?.includes('3 tries'));
+          assert.equal(fixture.writes().at(-1)?.body.message.parts[0].value,
+            '민지 & "J" wrapped a gift for you 🎁\nAnswer to unwrap it: “Pet?” You have 3 tries.');
+          await friend('answer', 'Rex');
+        }
+        await until(() => drops.counts().opened === 1);
+        assert.doesNotMatch(await card(), /민지/);
+      }
+    }
+    const mirror = await fetch(fixture.url + '/api/turns').then(r => r.text());
+    assert.match(mirror, /\[phone\]/);
+    assert.match(mirror, /\[name\]/);
+    assert.doesNotMatch(mirror + JSON.stringify(store.turns(10)), /민지|555-0102|12025550102|Dinner tonight|Rex/);
+    assert.equal(calls, 0);
+  });
+}

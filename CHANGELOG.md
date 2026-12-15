@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Add From to show a name on the gift and card. Leave it out to stay anonymous.
+- Add To to send a gift directly to someone who has texted Postern. You still get a card to forward.
+- Reply OK, YES, START, OPEN, UNWRAP, GIVE ME THE QUESTION or QUESTION to open the latest direct gift.
+- Postern retries a rejected message up to three times after part of a gift went through. It skips accepted messages and tells the sender if the note or photo still fails.
+
 ## 1.1.0
 
 - START explains how to wrap a gift with a note, a photo or both.

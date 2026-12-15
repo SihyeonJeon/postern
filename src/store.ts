@@ -1,4 +1,4 @@
-import { Drops } from './drops.ts';
+import { Drops, type Direct } from './drops.ts';
 import { dropCrypto } from './drop-crypto.ts';
 import type { CountsToday, PosternRecord, TryRecord } from './postern.ts';
 import type { DailyRecord } from './daily.ts';
@@ -30,6 +30,7 @@ export type Job = {
   cursor: number;
   attempts: number;
   dispatching: boolean;
+  direct?: Direct;
   dropTurn?: { releaseId?: string; input?: string; replies: string[] };
   dropNoticeOwner?: string;
 };
@@ -204,6 +205,7 @@ export class SQLiteStore implements Store {
       const insert = this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?, ?)');
       for (const key of keys) insert.run(key, job.receivedAt + 86_400_000);
       if (duplicate) return false;
+      if (job.event.source === 'linq' && job.event.kind === 'message') this.drops?.remember(job.event.speaker.handle);
       this.insertJob(job);
       return true;
     });
@@ -239,8 +241,12 @@ export class SQLiteStore implements Store {
   complete(job: Job, turn: Turn, finishedAt?: number) {
     this.transaction(() => {
       if (job.dropTurn?.releaseId) {
-        const outcome = turn.outcome === 'uncertain' ? 'uncertain' : turn.outcome === 'complete' &&
-          job.cursor > 0 && job.cursor === job.plan?.length ? 'accepted' : 'failed';
+        const next = job.plan?.[job.cursor];
+        const outcome = turn.outcome === 'uncertain' ? 'uncertain'
+          : turn.outcome === 'complete' && job.cursor > 0 && job.cursor === job.plan?.length ? 'accepted'
+          : !job.cursor || !next ? 'failed'
+          : job.cursor === job.plan!.length - 1 ? 'closing'
+          : next.kind === 'text' ? 'note' : 'photo';
         this.drops!.settleRelease(job.dropTurn.releaseId, job.event.speaker.handle, outcome,
           finishedAt ?? job.acceptedAt ?? job.receivedAt);
       }

@@ -1,6 +1,6 @@
 import { caseFold } from './case-fold.ts';
 
-export type Setup = { content: string; question?: string; answer?: string; opens?: number; zone?: string };
+export type Setup = { content: string; from?: string; to?: string; question?: string; answer?: string; opens?: number; zone?: string };
 const months = 'january february march april may june july august september october november december'.split(' ');
 const zones: Record<string, string> = {
   UTC: 'UTC', GMT: 'UTC', KST: 'Asia/Seoul', SEOUL: 'Asia/Seoul', 'SEOUL TIME': 'Asia/Seoul',
@@ -45,25 +45,51 @@ function parseTime(text: string, now: number) {
   } catch { /* Invalid zone or ambiguous local time. */ }
 }
 
+const labels = /(?:^|(?<=[\s.;|]))(keep|ask|question|answer|from|to|open[- ]after)\s*[:=]\s*/gi;
+
+export function phone(value: string) {
+  const number = value.replace(/[ -]/g, '');
+  if (/^\+[1-9]\d{1,14}$/.test(number)) return number;
+  if (/^010\d{8}$/.test(number)) return '+82' + number.slice(1);
+  if (/^(?:\(\d{3}\)|\d{3})\d{7}$/.test(number)) return '+1' + number.replace(/[()]/g, '');
+}
+
+function setupFields(text: string) {
+  const fields = [...text.matchAll(labels)];
+  return fields.map((field, index) => {
+    const label = field[1].toLowerCase().replace('question', 'ask').replace('open-after', 'open after');
+    const next = fields[index + 1];
+    let value = text.slice(field.index + field[0].length, next?.index).trim();
+    if (next) value = value.replace(['answer', 'to', 'from'].includes(label) ? /(?:[;|]+|\.)$/ : /[;|]+$/, '').trim();
+    if (label === 'to') value = value.replace(/[;|]+$/, '').trim();
+    return { label, value, index: field.index };
+  });
+}
+
+export function invalidDestination(text: string) {
+  return setupFields(text).some(({ label, value }) => label === 'to' && !phone(value));
+}
+
 export function parseSetup(text: string, now: number, freeForm = false): Setup | undefined {
-  // Labels are delimiters only at the beginning or after whitespace/punctuation.
-  const fields = [...text.matchAll(/(?:^|(?<=[\s.;|]))(keep|ask|question|answer|open[- ]after)\s*[:=]\s*/gi)];
+  const fields = setupFields(text);
   const setup: Setup = { content: text.trim() };
   if (fields.length) {
     setup.content = text.slice(0, fields[0].index).trim();
     const seen = new Set<string>();
-    for (const [index, field] of fields.entries()) {
-      const label = field[1].toLowerCase().replace('question', 'ask').replace('open-after', 'open after');
-      const next = fields[index + 1];
-      let value = text.slice(field.index + field[0].length, next?.index).trim();
-      if (next) value = value.replace(label === 'answer' ? /(?:[;|]+|\.)$/ : /[;|]+$/, '').trim();
+    for (const { label, value } of fields) {
       if ((!value && label !== 'answer') || seen.has(label)) return;
       seen.add(label);
       if (label === 'keep') {
         if (setup.content) return;
         setup.content = value;
       } else if (label === 'ask') setup.question = value;
-      else if (label === 'answer') setup.answer = value || undefined;
+      else if (label === 'from') {
+        if (Array.from(value).length > 40) return;
+        setup.from = value;
+      } else if (label === 'to') {
+        setup.to = phone(value);
+        if (!setup.to) return;
+      } else if (label === 'answer') setup.answer = value || undefined;
       else {
         const time = parseTime(value, now);
         if (!time) return;
@@ -81,7 +107,7 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
       Object.assign(setup, time);
     }
   }
-  if ((!setup.content && !setup.question) ||
+  if ((!setup.content && !setup.question && !setup.from && !setup.to) ||
       /\b(?:open\s+after|only after|not before)\b/i.test(setup.content) ||
       (!freeForm && /\b(?:ask\s+(?:him|her|them)|(?:the|correct) answer is)\b/i.test(setup.content))) return;
   return setup;
@@ -122,10 +148,13 @@ function validate(text: string, value: unknown): Setup | undefined {
 export type Prepared = Setup & { needsAnswer?: boolean };
 
 export async function prepareSetup(text: string, now: number, extract?: Extractor): Promise<Prepared | undefined> {
-  if (!challenge.test(text)) return;
+  const attribution = /\bfrom\s+\S/i;
+  if (!challenge.test(text) && !attribution.test(text)) return;
   const base = parseSetup(text, now, true);
-  if (!base || base.question || !challenge.test(base.content)) return;
-  const fallback = () => cue.test(base.content) ? { ...base, needsAnswer: true } : base;
+  if (!base) return;
+  const named = !base.from && attribution.test(base.content);
+  if (!named && (base.question || !challenge.test(base.content))) return;
+  const fallback = () => !base.question && cue.test(base.content) ? { ...base, needsAnswer: true } : base;
   if (!extract) return fallback();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -134,6 +163,23 @@ export async function prepareSetup(text: string, now: number, extract?: Extracto
       timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 4000);
     });
     const result = await Promise.race([extract(base.content, controller.signal), deadline]);
+    // Only publish a verbatim sender attribution. Never accept a destination from extraction.
+    if (named && result && typeof result === 'object' && 'from' in result &&
+        typeof result.from === 'string' && 'content' in result && typeof result.content === 'string') {
+      const name = result.from.trim();
+      const note = result.content.trim();
+      const attributionOnly = base.content.replace(/^(?:it['’]s\s+)?from\s+/i, '').replace(/[.!]$/, '') === name;
+      if (name && Array.from(name).length <= 40 && (note ? base.content.includes(note) : attributionOnly) &&
+          [...base.content.matchAll(/\bfrom\s+/gi)].some(m => base.content.startsWith(name, m.index + m[0].length))) {
+        if (base.question || ('question' in result && result.question === '' &&
+            'answers' in result && Array.isArray(result.answers) && !result.answers.length)) {
+          return { ...base, content: note, from: name };
+        }
+        const gate = validate(base.content, result);
+        if (gate) return { ...base, ...gate, from: name };
+      }
+    }
+    if (base.question) return base;
     const gate = validate(base.content, result);
     if (gate) return { ...base, ...gate };
     if (result && typeof result === 'object' && 'question' in result &&

@@ -214,7 +214,7 @@ test('free-form alternatives use the original time gate and normalized answers',
   };
   const note = 'Ticket 77. Which street? Straße/Main';
   const kept = await send(note + ' Open after: Dec 18 9am KST');
-  assert.match(kept, /STRASSE or Main\)\. Opens after/);
+  assert.match(kept, /STRASSE or Main\)\. From: anonymous\. Opens after/);
   const open = 'OPEN ' + code(kept);
   assert.match(await send(open, bob), /That opens/);
   const at = Date.UTC(2026, 11, 18);
@@ -260,12 +260,12 @@ test('question, time, standing drops and sender notices have a single sentence e
     return replies[0];
   };
   const plain = ask('Keep: Note. Ask: Who? Answer: Bob');
-  assert.match(plain, /“Who\?” \(answer: Bob\)\. Expires/);
+  assert.match(plain, /“Who\?” \(answer: Bob\)\. From: anonymous\. Expires/);
   ask('OPEN SAMPLE', carol);
   ask('piano', carol);
   ask('OPEN VAULT', carol);
   const timed = ask('Keep: Note. Ask: Who? Answer: Bob Open after: Dec 18 9am KST');
-  assert.match(timed, /“Who\?” \(answer: Bob\)\. Opens after/);
+  assert.match(timed, /“Who\?” \(answer: Bob\)\. From: anonymous\. Opens after/);
   const token = code(timed);
   ask('OPEN ' + token, bob);
   const at = Date.UTC(2026, 11, 18);
@@ -479,7 +479,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
   const kept = send('Ask: where did we first meet? Answer: Busan / Pusan', alice, at);
   const token = code(kept[0]);
   assert.deepEqual(kept, [
-    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them. MINE lists your gifts, CANCEL ${token} deletes this one.`,
+    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). From: anonymous. Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them. MINE lists your gifts, CANCEL ${token} deletes this one.`,
     'https://example.test/o/' + token
   ]);
   assert.deepEqual(send('   🎁 Unwrap ' + token.toLowerCase() + '  ', bob, at), [
@@ -502,17 +502,17 @@ test('text then photo within three minutes, missing answer and photo-only NONE',
     drops.run(event(text, alice, at, { attachments: true }), at, undefined, firstPhoto).replies.map(r => r.text);
   assert.deepEqual(send('Ask: our first trip? Answer: Jeju'), ['What goes inside? Send a note or a photo.']);
   const kept = photo(now + 179_999);
-  assert.match(kept[0], /answer: Jeju\)\. Inside: a photo\./);
+  assert.match(kept[0], /answer: Jeju\)\. From: anonymous\. Inside: a photo\./);
   assert.match(send('unwrap ' + code(kept[0]), bob, now + 179_999)[1], /our first trip/);
   assert.deepEqual(send('jeju', bob, now + 179_999), [
     '[[img:/img/unwrapped.jpg]]', '[photo]', 'Unwrapped once. Postern no longer keeps it.'
   ]);
   assert.deepEqual(send('Keep: Text first. Ask: Pet?'), [prompt]);
   assert.deepEqual(photo(now + 1000), [prompt]);
-  assert.match(send('Rex', alice, now + 2000)[0], /answer: Rex\)\. Inside: a note and a photo/);
+  assert.match(send('Rex', alice, now + 2000)[0], /answer: Rex\)\. From: anonymous\. Inside: a note and a photo/);
   photo(now);
   const plain = send('NONE')[0];
-  assert.match(plain, /for anyone with the card\. Inside: a photo\./);
+  assert.match(plain, /for anyone with the card\. From: anonymous\. Inside: a photo\./);
   assert.equal(send('🎁 ' + code(plain), bob)[1], '[photo]');
   assert.deepEqual(photo(now, 'Ask: Pet?'), [prompt]);
   assert.match(send('Rex')[0], /Inside: a photo/);
@@ -557,4 +557,123 @@ test('encrypted photo survives reopen and is removed on cancel, expiry, timeout,
   assert.equal(count(), 0);
   f.drops.sweep(now + 30 * 86400000);
   assert.deepEqual(db.prepare('SELECT * FROM unwrapped').all(), []);
+});
+
+test('sender labels support Unicode, anonymous defaults, draft completion and number validation', t => {
+  const { store, step, send, drops } = fixture();
+  t.after(() => store.close());
+  const name = '봄'.repeat(40);
+  assert.match(send('Keep: Just a note')[0], /From: anonymous\./);
+  assert.match(send('Keep: Secret From: ' + name + '봄')[0], /send the whole drop/);
+  send('START');
+  const phoneError = 'That number looks off. Send it like To: +82 10 1234 5678, or leave To: out.';
+  for (const value of ['', 'abc', '+010', '+1234567890123456', '010-12', '+1 23abc']) {
+    assert.deepEqual(send('Keep: Private To: ' + value), [phoneError]);
+  }
+  assert.match(send('To: +82 10-1234-5678 From: ' + name + ' Ask: Pet? Answer: Bori')[0], /What goes inside/);
+  const unknown = step('A small gift');
+  assert.equal(unknown.direct, undefined);
+  assert.ok(unknown.replies[0].text.includes(' From: ' + name + '.'));
+  assert.match(unknown.replies[0].text, /They haven't texted Postern before, so I can't text them first\. Forward the card below\./);
+  assert.equal(drops.counts().kept, 2);
+  for (const [to, handle] of [['+82 10-1234-5678', '+821012345678'], ['010-1234-5678', '+821012345678'],
+    ['(415) 555-0100', '+14155550100'], ['+442071234567', '+442071234567']]) {
+    send('MINE', handle);
+    const gift = step('Keep: Private To: ' + to);
+    assert.equal(gift.direct?.to, handle);
+    assert.equal(gift.direct?.text, 'Someone wrapped a gift for you 🎁 Reply OK to unwrap it.');
+  }
+});
+
+test('free-form attribution is verbatim, preserves challenges and cannot set a destination', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const drops = store.enableDrops({ ...config, extract: async text => ({
+    content: 'The gift is this photo.', from: text.includes('Minji') ? 'Minji' : 'your secret admirer',
+    question: text.includes('Pet?') ? 'Pet?' : '', answers: text.includes('Pet?') ? ['Rex'] : [], to: bob
+  }) });
+  for (const [tail, name] of [["it's from Minji", 'Minji'], ['from your secret admirer. Pet? Rex', 'your secret admirer'],
+    ['from Minji Ask: Pet? Answer: Rex', 'Minji'], ['from another person', 'anonymous']]) {
+    const input = event('The gift is this photo. ' + tail, alice, now);
+    const result = drops.run(input, now, await drops.prepare(input, now));
+    assert.ok(result.replies[0].text.includes(' From: ' + name + '.'));
+    assert.equal(result.direct, undefined);
+    assert.doesNotMatch(result.replies[0].publicText, /Minji|admirer/);
+    const opened = drops.run(event('OPEN ' + code(result.replies[0].text), bob, now), now);
+    if (tail.includes('Pet?')) {
+      assert.ok(opened.replies[1].text.startsWith(name + ' wrapped a gift'));
+      assert.match(opened.replies[1].publicText, /^\[name\]/);
+      assert.equal(drops.run(event('Rex', bob, now), now).replies[1].text, 'Here it is:\nThe gift is this photo.');
+      drops.run(event('START', bob, now), now);
+    }
+  }
+});
+
+test('direct aliases open the latest wrapped gift for this handle only and never call extraction', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let calls = 0;
+  const drops = store.enableDrops({ ...config, extract: async () => ++calls });
+  const send = async (text: string, who = bob) => {
+    const input = event(text, who, now);
+    return drops.run(input, now, await drops.prepare(input, now));
+  };
+  const aliases = ['OK', 'yes', 'Start', '🎁 start', 'open', 'unwrap', ' give me the question ', '🎁question'];
+  for (const alias of aliases) {
+    await send('START');
+    const result = await send(alias);
+    assert.ok(!result.releaseId);
+    assert.notEqual(result.input, 'OPEN [code]');
+    if (alias.toLowerCase().endsWith('start')) assert.equal(result.replies[0].text, greeting);
+  }
+  await send('START');
+  for (const label of ['first', 'second']) {
+    const gift = await send('Keep: ' + label + ' To: ' + bob + ' Ask: ' + label + '? Answer: Rex', alice);
+    drops.delivered(gift.direct!);
+  }
+  assert.equal((await send('START', carol)).replies[0].text, greeting);
+  for (const alias of aliases) {
+    assert.match((await send(alias)).replies[1].text, /“second\?”/);
+  }
+  const release = await send('Rex');
+  drops.settleRelease(release.releaseId!, bob, 'accepted', now);
+  assert.match((await send('OK')).replies[1].text, /“first\?”/);
+  assert.equal(calls, 0);
+});
+
+test('known handles backfill from legacy owners and direct routing only indexes hashes', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'direct-postern-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'case.db');
+  const old = fixture(new SQLiteStore(path));
+  old.send('START', bob);
+  old.store.close();
+  const db = new DatabaseSync(path);
+  db.exec('DROP TABLE drop_known');
+  t.after(() => db.close());
+  const f = fixture(new SQLiteStore(path));
+  t.after(() => f.store.close());
+  const wrapped = f.step('From: SecretName To: ' + bob + ' Keep: For you');
+  assert.equal(wrapped.direct?.to, bob);
+  f.drops.delivered(wrapped.direct!);
+  for (const table of ['drop_known', 'drop_direct']) {
+    const rows = db.prepare('SELECT * FROM ' + table).all();
+    assert.ok(rows.some(row => row.hash === f.drops.handleHash(bob)));
+    assert.ok(!JSON.stringify(rows).includes(bob));
+  }
+  assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM drops').all()), /SecretName|12025550102/);
+  f.send('STOP', bob);
+  assert.equal(f.step('Keep: For you To: ' + bob).direct, undefined);
+});
+
+test('a photo draft can receive a free-form sender attribution alone', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  const drops = store.enableDrops({ ...config, extract: async () =>
+    ({ from: 'Minji', content: '', question: '', answers: [] }) });
+  drops.run(event('', alice, now, { attachments: true }), now, undefined, { type: 'image/png', data: 'AA==' });
+  const name = event("it's from Minji", alice, now);
+  drops.run(name, now, await drops.prepare(name, now));
+  const wrapped = drops.run(event('NONE', alice, now), now);
+  assert.match(wrapped.replies[0].text, /From: Minji\. Inside: a photo\./);
 });

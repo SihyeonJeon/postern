@@ -241,7 +241,7 @@ function dropCta(line: string, code?: string, claim?: 'live' | number) {
   </div>`;
 }
 
-export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>, code?: string, claim?: 'live' | number) {
+export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>, code?: string, claim?: 'live' | number, from = 'Someone') {
   const { page: labels, web } = copy;
   const clientCopy = JSON.stringify({ ...labels, failed: web.failed, postern: true, claim: Boolean(code) }).replace(/</g, '\\u003c');
   const hero = '<img class="gift-hero" src="/img/arrived.jpg" alt="Postern holding a wrapped gift" width="1200" height="800">';
@@ -250,7 +250,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <p class="pitch">Wrap a surprise for someone you love.<br>They unwrap it by iMessage, once, if they know the answer.</p>`
     : claim === 'live' ? `${hero}
     <h1>A gift is waiting for you</h1>
-    <p class="pitch">Someone wrapped something for you with Postern.</p>`
+    <p class="pitch">${escape(from)} wrapped something for you with Postern.</p>`
     : typeof claim === 'number' ? `<img class="gift-hero" src="/img/unwrapped.jpg" alt="An unwrapped gift" width="800" height="800">
     <h1>This gift was unwrapped</h1>
     <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
@@ -263,7 +263,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
   if (code) {
     const base = process.env.DUEL_PUBLIC_URL || '';
     const meta = `  <meta property="og:title" content="A gift is waiting for you">
-  <meta property="og:description" content="Someone left you something with Postern. Tap to unwrap it in iMessage.">
+  <meta property="og:description" content="${escape(from)} left you something with Postern. Tap to unwrap it in iMessage.">
   <meta property="og:image" content="${escape(base)}/img/arrived.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="800">
