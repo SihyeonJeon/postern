@@ -107,7 +107,7 @@ export class Worker {
         kind: event.kind, group: event.chat.group, input, replies, outcome,
         publicMessages: replies.length ? { input, replies } : undefined,
         dropTurn: true, posternTry: replies.length ? true : undefined
-      });
+      }, this.now());
       return;
     }
     const input = 'text' in event ? redact(event.text) : undefined;
@@ -166,7 +166,7 @@ export class Worker {
         const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
         const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared) : { replies: [], input: undefined };
         job.plan = result.replies.map(reply => ({ kind: 'text', text: reply.text }));
-        job.dropTurn = { input: result.input, replies: result.replies.map(reply => reply.publicText) };
+        job.dropTurn = { releaseId: 'releaseId' in result ? result.releaseId : undefined, input: result.input, replies: result.replies.map(reply => reply.publicText) };
         this.store.save(job);
       });
       return 'planned';

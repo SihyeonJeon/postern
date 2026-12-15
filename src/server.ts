@@ -103,7 +103,7 @@ export function createApp(settings: Settings) {
     const path = url.pathname;
     const landing = drops && new RegExp(`^/o/(${codePattern})$`, 'i').exec(path);
     if (request.method === 'GET' && drops && (path === '/' || landing)) {
-      const html = dropPage(line, drops.counts(), landing ? landing[1].toUpperCase() : undefined);
+      const html = dropPage(line, drops.publicCounts(), landing ? landing[1].toUpperCase() : undefined);
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       response.end(html);
       return;
@@ -141,7 +141,7 @@ export function createApp(settings: Settings) {
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {
-      return json(response, 200, drops ? drops.counts() : settings.posternEnabled ? store.posternCounts(dailyNumber(receivedAt)) : store.counts());
+      return json(response, 200, drops ? drops.publicCounts() : settings.posternEnabled ? store.posternCounts(dailyNumber(receivedAt)) : store.counts());
     }
     if (request.method === 'GET' && path === '/api/breaches') {
       if (drops) return json(response, 404, { error: copy.web.missing });

@@ -30,7 +30,7 @@ export type Job = {
   cursor: number;
   attempts: number;
   dispatching: boolean;
-  dropTurn?: { input?: string; replies: string[] };
+  dropTurn?: { releaseId?: string; input?: string; replies: string[] };
   dropNoticeOwner?: string;
 };
 export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
@@ -62,7 +62,7 @@ export interface Store {
   save(job: Job): void;
   pending(limit: number, now: number): Job[];
   state(chat: string): ChatState;
-  complete(job: Job, turn: Turn): void;
+  complete(job: Job, turn: Turn, finishedAt?: number): void;
   turns(limit: number): Turn[];
   publicTurns(limit: number, posternOnly?: boolean, dropsOnly?: boolean): PublicTurn[];
   reserve(pairs: string[], now: number): number;
@@ -212,8 +212,11 @@ export class SQLiteStore implements Store {
       SELECT job.id, job.value FROM jobs job
       WHERE job.available <= ? AND NOT EXISTS (
         SELECT 1 FROM jobs earlier WHERE earlier.chat = job.chat AND (
-          (json_type(earlier.value, '$.plan') IS NULL, earlier.occurred, earlier.id)
-          < (json_type(job.value, '$.plan') IS NULL, job.occurred, job.id)
+          -- Preserve insertion order for simultaneous notices, whose IDs are random.
+          (json_type(earlier.value, '$.plan') IS NULL, earlier.occurred,
+            CASE WHEN json_type(earlier.value, '$.plan') IS NOT NULL THEN earlier.rowid ELSE 0 END, earlier.id)
+          < (json_type(job.value, '$.plan') IS NULL, job.occurred,
+            CASE WHEN json_type(job.value, '$.plan') IS NOT NULL THEN job.rowid ELSE 0 END, job.id)
         )
       )
       ORDER BY job.available, job.occurred, job.id LIMIT ?
@@ -226,8 +229,13 @@ export class SQLiteStore implements Store {
     return row ? JSON.parse(String(row.value)) : { value: null, group: null, watermark: 0, started: [], revisions: {} };
   }
 
-  complete(job: Job, turn: Turn) {
+  complete(job: Job, turn: Turn, finishedAt?: number) {
     this.transaction(() => {
+      if (job.dropTurn?.releaseId) {
+        const outcome = turn.outcome === 'uncertain' ? 'uncertain' : job.cursor > 0 ? 'accepted' : 'failed';
+        this.drops!.settleRelease(job.dropTurn.releaseId, job.event.speaker.handle, outcome,
+          job.acceptedAt ?? finishedAt ?? job.receivedAt);
+      }
       this.writeRecords(job.records ?? []);
       if (job.nextState) {
         if (job.duelStateId) {

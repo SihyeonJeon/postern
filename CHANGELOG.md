@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.2
+
+- A scheduled drop lasts at least three days past its opening time unless the line ends sooner.
+- Postern rejects opening times at or beyond the line end.
+- Senders can supply a missing answer within ten minutes or text NONE to remove the question.
+- Postern refuses command words as answers.
+- START shows an example and the confirmation lists accepted answers.
+- OPEN SAMPLE asks a riddle about keys.
+- The page shows four phone counts and separate browser conversations for sender and friend.
+- Browser lock notices appear before the reply to UNLOCK.
+- MINE includes the invitation for each live drop.
+- A rejected release lets the friend try again.
+- A dispatch timeout produces an uncertain notice and Postern deletes the drop.
+
+## 1.0.1
+
+- Postern can read a question and answer from an unlabelled note and show them to the sender.
+- The worker retries a temporary chat lookup failure up to twice.
+- Released text appears on its own line.
+
+## 1.0.0
+
+- Postern keeps a note for one opening by code, with an optional question and opening time.
+- Three wrong answers lock the drop until its sender texts UNLOCK with the code.
+- The page offers a START QR code and shows redacted phone turns.
+
 ## 0.9.0 · 2026-12-13
 
 Postern gives each sender a secret word, $50 of pretend money and five tries a day.

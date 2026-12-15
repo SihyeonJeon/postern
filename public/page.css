@@ -145,3 +145,7 @@ footer { font-size: 15px; color: var(--muted); }
 @media (width < 600px) {
   .drop-qr { display: none; }
 }
+
+.pair { display: grid; grid-template-columns: 1fr; gap: 40px; margin-top: 24px; }
+.pane h3 { font-size: 17px; font-weight: 700; color: var(--muted); margin: 0 0 12px; }
+@media (min-width: 960px) { #tester { max-width: 1040px; } .pair { grid-template-columns: 1fr 1fr; } }

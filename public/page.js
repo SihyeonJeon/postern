@@ -88,8 +88,11 @@ function showTurns({ turns }) {
 }
 
 function startTester() {
-  const form = select('#tester form');
-  const thread = select('#tester .thread');
+  for (const form of document.querySelectorAll('#tester form')) startForm(form);
+}
+
+function startForm(form) {
+  const thread = form.parentElement.querySelector('.thread');
   const input = form.elements.text;
   const send = form.querySelector('button');
   let session;
@@ -121,6 +124,7 @@ function startTester() {
       if (!input.value) input.value = text;
     } finally {
       send.disabled = false;
+      if (form.closest('.pane')) thread.lastElementChild.scrollIntoView({block: 'nearest'});
     }
   });
 }

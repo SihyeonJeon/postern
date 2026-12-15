@@ -856,14 +856,14 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(home, /width="160" height="160"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.1');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.0.2');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
   }).then(response => response.json());
   assert.match((await web(`OPEN ${token}`)).replies[0], /^No drop/);
   const sample = await web('OPEN SAMPLE');
-  assert.match((await web('Postern', sample.session)).replies[0], /opened the sample/);
+  assert.match((await web('piano', sample.session)).replies[0], /Right, a piano/);
   assert.equal(tracked, 2);
   assert.deepEqual(drops.counts(), before);
 
@@ -932,18 +932,124 @@ test('free-form phone and web drops disclose accepted answers only to the sender
     method: 'POST', body: JSON.stringify({ text, session })
   }).then(response => response.json());
   const kept = await web(input);
-  assert.match(kept.replies[0], /“What city did we meet in\?” \(I'll accept: Busan\)\./);
+  assert.match(kept.replies[0], /“What city did we meet in\?” \(answer: Busan\)\./);
   const token = /Kept as (\w{4})/.exec(kept.replies[0])![1];
   const opened = await web('OPEN ' + token);
   assert.doesNotMatch(opened.replies[0], /Busan|sunflower/);
   assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not it/);
   assert.equal((await web('BUSAN', opened.session)).replies[0],
-    'Here it is:\nwifi is sunflower88\n\nThat was the only copy; it is deleted now.');
+    'Here it is:\nwifi is sunflower88\n\nOpened once. Postern no longer keeps it.');
   await fixture.post(message('natural', { text: input }));
   await until(() => store.publicTurns(5, true, true).length);
-  assert.match(fixture.writes()[0].body.message.parts[0].value, /I'll accept: Busan/);
+  assert.match(fixture.writes()[0].body.message.parts[0].value, /answer: Busan/);
   const mirror = await fetch(fixture.url + '/api/turns').then(response => response.text());
   assert.match(mirror, /\[question\].*\[answer\]/);
   assert.doesNotMatch(mirror + JSON.stringify(store.turns(5)), /Busan|sunflower|What city/i);
   assert.deepEqual(calls, [input, input]);
+});
+
+for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as const) {
+  test(`release dispatch: ${scenario}`, async t => {
+    const store = new MemoryStore();
+    const drops = store.enableDrops({ key: 'receipt-fixture', line });
+    let at = Date.UTC(2026, 11, 15);
+    let releasing = false;
+    let lookups = 0;
+    let attempts = 0;
+    const fixture = await app(t, { store, now: () => at, override: request => {
+      if (request.method === 'GET') {
+        const id = request.path.split('/').at(-1);
+        if (id === 'friend' && releasing && scenario === 'lookup failure' && ++lookups <= 3) {
+          throw new Error('lookup failed');
+        }
+        return Response.json({ id, is_group: false, handles: [{ handle: line, is_me: true },
+          { handle: id === 'friend' ? other : person }] });
+      }
+      if (request.body.message.parts[0].value.startsWith('Here it is:') && ++attempts === 1) {
+        if (scenario === 'HTTP 400') return new Response(null, { status: 400 });
+        if (scenario === 'timeout') throw new DOMException('timeout', 'TimeoutError');
+      }
+      return new Response(null, { status: 202 });
+    } });
+    const texts = () => fixture.writes().map(call => call.body.message.parts[0].value as string);
+    const post = (id: string, text: string, friend = true) => fixture.post(message(id,
+      { text, at, ...(friend ? { sender: other, chat: 'friend' } : {}) }));
+    await post('keep', 'Keep: Hidden 725. Ask: Pet? Answer: Rex', false);
+    await until(() => texts().length === 2);
+    const token = /Kept as (\w{4})/.exec(texts()[0])![1];
+    await post('open', 'OPEN ' + token);
+    await until(() => texts().length === 3);
+    await post('wrong', 'wrong');
+    await until(() => texts().length === 4);
+    releasing = true;
+    await post('answer', 'Rex');
+    await until(() => {
+      at += 1000;
+      fixture.worker.kick();
+      return store.turns(10).length >= 4;
+    });
+    if (scenario === 'HTTP 400' || scenario === 'lookup failure') {
+      assert.equal(store.turns(1)[0].outcome, 'failed');
+      assert.equal(drops.counts().opened, 0);
+      assert.equal(texts().length, scenario === 'HTTP 400' ? 5 : 4);
+      if (scenario === 'lookup failure') assert.equal(lookups, 3);
+      await post('check-tries', 'wrong again');
+      await until(() => texts().at(-1) === 'Not it. 1 tries left.');
+      await post('retry', 'Rex');
+    }
+    const uncertain = scenario === 'timeout';
+    await until(() => texts().some(text => text.startsWith(token + ' ')));
+    assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery was not confirmed\.$/ : /was opened/);
+    assert.equal(drops.counts().opened, uncertain ? 0 : 1);
+    await post('used', 'OPEN ' + token);
+    await until(() => texts().at(-1)?.startsWith('No drop'));
+    assert.equal(attempts, scenario === 'HTTP 400' ? 2 : 1);
+    assert.doesNotMatch(JSON.stringify(store.turns(20)), /Hidden 725|Pet\?|Rex/);
+  });
+}
+
+test('MINE recovers a rejected second invitation bubble', async t => {
+  const store = new MemoryStore();
+  store.enableDrops({ key: 'second-bubble', line, url: 'https://example.test' });
+  const fixture = await app(t, { store, override: request => {
+    if (request.method === 'GET') return;
+    return new Response(null, { status: request.body.message.parts[0].value.startsWith('I left something') ? 400 : 202 });
+  } });
+  await fixture.post(message('keep', { text: 'Keep: Private clue' }));
+  await until(() => store.turns(1).length);
+  assert.equal(store.turns(1)[0].outcome, 'failed');
+  await fixture.post(message('mine', { text: 'MINE' }));
+  await until(() => store.turns(2).length === 2);
+  const [confirmation, invitation, mine] = fixture.writes().map(r => r.body.message.parts[0].value);
+  assert.ok(mine.includes(invitation));
+  const token = /Kept as (\w{4})/.exec(confirmation)![1];
+  assert.ok(mine.includes(token));
+  assert.ok(!mine.includes('Private clue'));
+  assert.ok(!JSON.stringify(store.publicTurns(5)).includes(token));
+});
+
+test('browser panes open a shared web drop with separate sessions and four phone counts', async t => {
+  const store = new MemoryStore();
+  store.enableDrops({ key: 'pane-fixture', line });
+  const fixture = await app(t, { store });
+  const home = await fetch(fixture.url).then(r => r.text());
+  assert.match(home, /No iPhone here\? <a href="#tester">Try it in the browser/);
+  assert.match(home, /Phone counts/);
+  assert.match(home, /Last five phone turns \(redacted\)/);
+  assert.doesNotMatch(home, /vault/i);
+  assert.match(home, /data-role="sender"[\s\S]*placeholder="Message"[\s\S]*data-role="friend"[\s\S]*placeholder="OPEN code"/);
+  const web = async (text: string, session?: string) => fetch(fixture.url + '/api/brain', {
+    method: 'POST', body: JSON.stringify({ text, session })
+  }).then(r => r.json());
+  const sender = await web('START');
+  const kept = await web('Look under the piano. Ask: our first dog? Answer: Pip', sender.session);
+  const token = /Kept as (\w{4})/.exec(kept.replies[0])![1];
+  assert.equal(kept.replies[1], 'Your friend opens it in the right box: OPEN ' + token);
+  const friend = await web('OPEN ' + token);
+  assert.notEqual(friend.session, sender.session);
+  assert.match((await web('Pip', friend.session)).replies[0], /Look under the piano/);
+  assert.match((await web('MINE', sender.session)).replies[0], /was opened/);
+  assert.deepEqual(await fetch(fixture.url + '/api/counts').then(r => r.json()),
+    { kept: 0, opened: 0, locked: 0, expired: 0 });
+  assert.equal(fixture.writes().length, 0);
 });

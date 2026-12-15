@@ -3,7 +3,7 @@ import { caseFold } from './case-fold.ts';
 export type Setup = { content: string; question?: string; answer?: string; opens?: number; zone?: string };
 const months = 'january february march april may june july august september october november december'.split(' ');
 const zones: Record<string, string> = {
-  UTC: 'UTC', GMT: 'UTC', KST: 'Asia/Seoul', 'SEOUL TIME': 'Asia/Seoul',
+  UTC: 'UTC', GMT: 'UTC', KST: 'Asia/Seoul', SEOUL: 'Asia/Seoul', 'SEOUL TIME': 'Asia/Seoul',
   JST: 'Asia/Tokyo', PST: 'Etc/GMT+8', PT: 'America/Los_Angeles',
   EST: 'Etc/GMT+5', ET: 'America/New_York'
 };
@@ -57,19 +57,20 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
       const next = fields[index + 1];
       let value = text.slice(field.index + field[0].length, next?.index).trim();
       if (next) value = value.replace(label === 'answer' ? /(?:[;|]+|\.)$/ : /[;|]+$/, '').trim();
-      if (!value || seen.has(label)) return;
+      if ((!value && label !== 'answer') || seen.has(label)) return;
       seen.add(label);
       if (label === 'keep') {
         if (setup.content) return;
         setup.content = value;
       } else if (label === 'ask') setup.question = value;
-      else if (label === 'answer') setup.answer = value;
+      else if (label === 'answer') setup.answer = value || undefined;
       else {
         const time = parseTime(value, now);
         if (!time) return;
         Object.assign(setup, time);
       }
     }
+    if (seen.has('answer') && !setup.question) return;
   }
   if (setup.opens === undefined) {
     const timed = /^(.*?)[,;]?\s+(?:(?:but\s+)?only after|not before)\s+(.+)$/is.exec(setup.content);
@@ -80,7 +81,7 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
       Object.assign(setup, time);
     }
   }
-  if (!setup.content || Boolean(setup.question) !== Boolean(setup.answer) ||
+  if (!setup.content ||
       /\b(?:open\s+after|only after|not before)\b/i.test(setup.content) ||
       (!freeForm && /\b(?:ask\s+(?:him|her|them)|(?:the|correct) answer is)\b/i.test(setup.content))) return;
   return setup;
@@ -89,7 +90,8 @@ export function parseSetup(text: string, now: number, freeForm = false): Setup |
 export const normalized = (value: string) => caseFold(value.normalize('NFKC')).replace(/\p{P}/gu, '').trim();
 export type Extractor = (text: string, signal: AbortSignal) => Promise<unknown>;
 
-const challenge = /\?(?=[\s"')”]|$)|\b(?:ask|answer|only if|if (?:he|she|they|you) (?:knows?|can|says?|guess(?:es)?)|(?:has to|have to|must|needs? to) (?:say|know|tell|name|answer|guess)|guess|secret word|hint|question)\b/i;
+const cue = /\b(only if|only let|has to (say|know|answer)|have to (say|know|answer)|must (say|know|answer)|if (she|he|they|you) know|answer|question|ask (her|him|them))\b|\?/i;
+const challenge = /\?|\b(?:ask|answer|only let|only if|if (?:he|she|they|you) (?:knows?|can|says?|guess(?:es)?)|(?:has to|have to|must|needs? to) (?:say|know|tell|name|answer|guess)|guess|secret word|hint|question)\b/i;
 
 function containsAnswer(text: string, answer: string) {
   // Treat separators between alternatives as boundaries before stripping punctuation.
@@ -101,11 +103,14 @@ function validate(text: string, value: unknown): Setup | undefined {
   if (!value || typeof value !== 'object') return;
   const { content, question, answers } = value as Record<string, unknown>;
   if (typeof content !== 'string' || !content.trim() || !text.includes(content.trim()) ||
-      typeof question !== 'string' || !normalized(question) || !Array.isArray(answers) || !answers.length) return;
+      typeof question !== 'string' || !normalized(question) || (!Array.isArray(answers) && answers != null)) return;
   const note = content.trim().replace(/[,;]$/, '').trim();
   if (!note || /\b(?:(?:the |correct )?answer is|(?:has|have) to say|only if|ask (?:him|her|them))\b/i.test(note)) return;
   const outside = text.replace(note, ' ');
   if (containsAnswer(question, normalized(note))) return;
+  if (!answers?.length || answers.every(option => typeof option === 'string' && !normalized(option))) {
+    return { content: note, question: question.trim() };
+  }
   for (const option of answers) {
     if (typeof option !== 'string' || /[\/\r\n\u0085\u2028\u2029]/u.test(option) || Array.from(option.trim()).length > 60) return;
     const answer = normalized(option);
@@ -114,11 +119,14 @@ function validate(text: string, value: unknown): Setup | undefined {
   return { content: note, question: question.trim(), answer: answers.map(a => a.trim()).join(' / ') };
 }
 
-export async function prepareSetup(text: string, now: number, extract?: Extractor): Promise<Setup | undefined> {
+export type Prepared = Setup & { needsAnswer?: boolean };
+
+export async function prepareSetup(text: string, now: number, extract?: Extractor): Promise<Prepared | undefined> {
   if (!challenge.test(text)) return;
   const base = parseSetup(text, now, true);
   if (!base || base.question || !challenge.test(base.content)) return;
-  if (!extract) return base;
+  const fallback = () => cue.test(base.content) ? { ...base, needsAnswer: true } : base;
+  if (!extract) return fallback();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -128,10 +136,18 @@ export async function prepareSetup(text: string, now: number, extract?: Extracto
     const result = await Promise.race([extract(base.content, controller.signal), deadline]);
     const gate = validate(base.content, result);
     if (gate) return { ...base, ...gate };
+    if (result && typeof result === 'object' && 'question' in result &&
+        typeof result.question === 'string' && normalized(result.question)) {
+      return { ...base, needsAnswer: true };
+    }
+    // A successful ordinary-note classification is distinct from a failed extraction.
+    const plain = result as Partial<{content: string; question: string; answers: unknown[]}>;
+    if (plain?.content === base.content && plain.question === '' &&
+        Array.isArray(plain.answers) && !plain.answers.length) return base;
   } catch {
-    // Keep the original note and warn the sender.
+    // Apply the same cue check as for a malformed result.
   } finally {
     clearTimeout(timer);
   }
-  return base;
+  return fallback();
 }
