@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.4 · 2026-12-16
+Asked for by the operator: every fixed line is written ahead in both languages.
+- The 31 phone lines that Korean numbers still got in English (notices, MINE, the sample, wait and lock lines) are now written in Korean. A +82 number gets Korean; every other number gets English.
+- The Korean sample riddle takes 피아노 as its answer.
+
 ## 1.6.3 · 2026-12-16
 Asked for by the operator: show a new sender how to use it, and stop the agent from answering unrelated questions.
 - Text that is not about a gift (a greeting, small talk, a general question) gets fixed copy: the three-step how-to the first time, a one-line reminder after that. The model no longer writes an answer to it.

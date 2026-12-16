@@ -734,10 +734,10 @@ test('direct gifts use recipient language and aliases without passing replies to
   assert.equal(calls, 0);
 });
 
-test('anonymous Korean invitation, English fallback, and Korean sender to an English phone', t => {
+test('anonymous Korean invitation, and Korean sender to an English phone', t => {
   const { store, send, step } = fixture();
   t.after(() => store.close());
-  assert.equal(send('MINE', korean)[0], 'You have no live gifts.');
+  assert.equal(send('MINE', korean)[0], '보관 중인 선물이 없어요.');
   const gift = step('Clue To: ' + korean + ' Ask: Dog? Answer: Oscar');
   assert.equal(gift.direct!.text, '누군가 선물을 포장해 보냈어요 🎁 질문을 보려면 OK라고 답해 주세요.');
   assert.equal(send('OPEN ' + gift.direct!.code, korean)[1], '누군가 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “Dog?” 기회는 3번이에요.');
