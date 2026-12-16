@@ -200,6 +200,18 @@ export function senderAgent(key: string | undefined, model: string): SenderAgent
     if (body.status !== 'completed' || message?.content?.[0]?.type !== 'output_text') {
       throw new Error('Sender model response missing');
     }
-    return JSON.parse(message.content[0].text);
+    const text: string = message.content[0].text;
+    try { return JSON.parse(text); } catch {
+      // The model sometimes repeats the object. Keep the first complete one.
+      let depth = 0, quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; }
+        else if (c === '"') quoted = true;
+        else if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) return JSON.parse(text.slice(0, i + 1));
+      }
+      throw new Error('Sender model response unreadable');
+    }
   };
 }
