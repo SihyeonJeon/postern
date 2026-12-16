@@ -72,12 +72,17 @@ function ledgerRow(entry) {
   return row;
 }
 
-function showTurns({ turns }) {
+function showTurns({ turns, median_reply_ms: median, reply_count: count, texters }) {
+  const speed = select('#speed');
+  if (speed && typeof median === 'number') {
+    speed.textContent = `Median reply on the phone line: ${(median / 1000).toFixed(1)} s over ${count} turns from ${texters} people.`;
+    speed.hidden = false;
+  }
   const messages = [];
   for (const turn of [...turns].reverse()) {
     if (!turn.input && !turn.replies?.length) continue;
     const date = new Date(turn.receivedAt).toISOString();
-    const time = node('time', '', date);
+    const time = node('time', '', typeof turn.replyMs === 'number' ? `${date} · replied in ${(turn.replyMs / 1000).toFixed(1)} s` : date);
     time.dateTime = date;
     messages.push(time);
     if (turn.input) messages.push(node('div', 'msg me', turn.input));

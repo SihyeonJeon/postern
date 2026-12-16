@@ -148,6 +148,10 @@ export class Drops {
     return counts;
   }
 
+  texters() {
+    return Number(this.db.prepare("SELECT count(*) AS n FROM drop_state WHERE owner LIKE 'linq:%'").get()!.n);
+  }
+
   publicCounts() {
     const { kept, opened, locked, expired } = this.counts();
     return { kept, opened, locked, expired };

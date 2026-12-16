@@ -45,7 +45,7 @@ export type Turn = Pick<Job, 'receivedAt' | 'ackAt' | 'acceptedAt'> & {
   publicMessages?: { input?: string; replies: string[] };
 };
 
-export type PublicTurn = NonNullable<Turn['publicMessages']> & Pick<Turn, 'receivedAt'>;
+export type PublicTurn = NonNullable<Turn['publicMessages']> & Pick<Turn, 'receivedAt'> & { replyMs?: number };
 
 export type Counts = {
   rounds: number;
@@ -274,12 +274,13 @@ export class SQLiteStore implements Store {
 
   publicTurns(limit: number, posternOnly = false, dropsOnly = false): PublicTurn[] {
     return this.db.prepare(`
-      SELECT received, json_extract(value, '$.publicMessages') AS messages
+      SELECT received, json_extract(value, '$.publicMessages') AS messages, json_extract(value, '$.acceptedAt') AS accepted
       FROM turns WHERE json_type(value, '$.publicMessages') = 'object'
         AND (? = 0 OR json_extract(value, '$.posternTry') = 1)
         AND (? = 0 OR json_extract(value, '$.dropTurn') = 1)
       ORDER BY received DESC, seq DESC LIMIT ?
-    `).all(Number(posternOnly), Number(dropsOnly), limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received) }));
+    `).all(Number(posternOnly), Number(dropsOnly), limit).map(row => ({ ...JSON.parse(String(row.messages)), receivedAt: Number(row.received),
+      ...(row.accepted === null ? {} : { replyMs: Number(row.accepted) - Number(row.received) }) }));
   }
 
   reserve(pairs: string[], now: number) {

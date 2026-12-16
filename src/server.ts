@@ -139,7 +139,12 @@ export function createApp(settings: Settings) {
       return;
     }
     if (request.method === 'GET' && path === '/api/turns') {
-      json(response, 200, { turns: store.publicTurns(5, drops ? true : settings.posternEnabled, Boolean(drops)) });
+      const turns = store.publicTurns(5, drops ? true : settings.posternEnabled, Boolean(drops));
+      if (!drops) return json(response, 200, { turns: turns.map(({ replyMs: _, ...turn }) => turn) });
+      // Time from Linq's webhook reaching this server to Linq accepting the first reply, over the last 500 phone turns.
+      const speed = timing(store.turns(500), 'acceptedAt');
+      json(response, 200, { turns: turns.map(turn => ({ ...turn, at: new Date(turn.receivedAt).toISOString() })),
+        median_reply_ms: speed.p50, reply_count: speed.count, texters: drops.texters() });
       return;
     }
     if (request.method === 'GET' && path === '/api/counts') {

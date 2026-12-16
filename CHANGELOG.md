@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- The wrap confirmation is two sentences shorter: the CANCEL line and the note about who can be texted first are gone. MINE still lists gifts and CANCEL still works.
+- `/api/turns` adds `at` and `replyMs` to each phone turn, plus `median_reply_ms`, `reply_count` and `texters`. The home page shows the median under the phone counts and the reply time beside each turn.
+
 ## 1.7.0
 
 From three testers' notes on v3 (@xin-2, @duc-34, @skyman).
