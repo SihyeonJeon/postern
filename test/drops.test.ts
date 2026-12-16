@@ -50,7 +50,7 @@ test('START and one follow-up produce two bubbles, and a bare lowercase code bur
   assert.equal(kept.length, 2);
   assert.equal(kept[1], `https://example.test/o/${token}`);
   assert.deepEqual(send(token.toLowerCase(), bob), [
-    '[[img:/img/unwrapped.jpg]]', 'Here it is:\nThe gift is under the stairs', 'Unwrapped once. Postern no longer keeps it.'
+    '[[img:/img/unwrapped.jpg]]', 'Here it is:\nThe gift is under the stairs'
   ]);
   assert.match(send(`OPEN ${token}`, carol)[0], /^No drop/);
   assert.equal(drops.counts().opened, 1);
@@ -487,7 +487,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
   ]);
   const result = drops.run(event('Pusan', bob, at), at);
   assert.deepEqual(result.replies.map(r => r.text), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nDinner is on me tonight.',
-    '[photo]', 'Unwrapped once. Postern no longer keeps it.']);
+    '[photo]']);
   assert.deepEqual(drops.releasePhoto(result.releaseId!), secondPhoto);
   drops.settleRelease(result.releaseId!, bob, 'accepted', at);
   assert.equal(drops.releasePhoto(result.releaseId!), undefined);
@@ -505,7 +505,7 @@ test('text then photo within three minutes, missing answer and photo-only NONE',
   assert.match(kept[0], /answer: Jeju\)\. From: anonymous\. Inside: a photo\./);
   assert.match(send('unwrap ' + code(kept[0]), bob, now + 179_999)[1], /our first trip/);
   assert.deepEqual(send('jeju', bob, now + 179_999), [
-    '[[img:/img/unwrapped.jpg]]', '[photo]', 'Unwrapped once. Postern no longer keeps it.'
+    '[[img:/img/unwrapped.jpg]]', '[photo]'
   ]);
   assert.deepEqual(send('Keep: Text first. Ask: Pet?'), [prompt]);
   assert.deepEqual(photo(now + 1000), [prompt]);
@@ -726,7 +726,7 @@ test('direct gifts use recipient language and aliases without passing replies to
   assert.match((await send('네')).replies[1].text, /기회는 2번이에요/);
   const opened = await send('Pip');
   assert.deepEqual(opened.replies.map(r => r.text), [
-    '[[img:/img/unwrapped.jpg]]', '선물이 열렸어요:\nPrivate', '한 번 열렸어요. Postern 서버에서는 지웠어요.'
+    '[[img:/img/unwrapped.jpg]]', '선물이 열렸어요:\nPrivate'
   ]);
   assert.equal(opened.replies[1].publicText, '선물이 열렸어요:\n[kept text]');
   drops.settleRelease(opened.releaseId!, korean, 'accepted', now);

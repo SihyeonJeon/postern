@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 · 2026-12-16
+From the operator's review: the last text after a gift unwraps ("Unwrapped once. Postern no longer keeps it." / "한 번 열렸어요. Postern 서버에서는 지웠어요.") read as noise.
+- That text is no longer sent. The unwrap ends with the note or photo.
+
 ## 1.6.0 · 2026-12-16
 From @amanshah0844's note on v2: "Forward-card step is buried in step 2 copy. Add a sticky hint for browser-only testers."
 - The browser tester has a line that stays at the top of the screen and names the next move: wrap in the You box, then "type UNWRAP CODE in the Your friend box", then "Unwrapped".

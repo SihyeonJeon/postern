@@ -959,7 +959,7 @@ test('free-form phone and web drops disclose accepted answers only to the sender
   assert.doesNotMatch(opened.replies.join(' '), /Busan|sunflower/);
   assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not quite/);
   assert.deepEqual((await web('BUSAN', opened.session)).replies,
-    ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nwifi is sunflower88', 'Unwrapped once. Postern no longer keeps it.']);
+    ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nwifi is sunflower88']);
   await fixture.post(message('natural', { text: input }));
   await until(() => store.publicTurns(5, true, true).length);
   assert.match(fixture.writes()[0].body.message.parts[0].value, /answer: Busan/);
@@ -1095,7 +1095,7 @@ function mediaMessage(id: string, text = '', mime = 'image/png') {
   ] } };
 }
 
-for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
+for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
   test('photo webhook and release, failure at ' + failure, async t => {
     const store = new MemoryStore();
     const drops = store.enableDrops({ line, key: 'test', url: 'https://example.test' });
@@ -1114,7 +1114,7 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
       }
       const part = req.body.message.parts[0];
       if ((failure === 'note' && part.value?.startsWith('Here it is:')) ||
-          (failure === 'photo' && part.attachment_id) || (failure === 'closing' && part.value?.startsWith('Unwrapped once'))) {
+          (failure === 'photo' && part.attachment_id)) {
         rejected.push({ at: clock, key: req.body.message.idempotency_key });
         return new Response(null, { status: 400 });
       }
@@ -1147,15 +1147,14 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
       { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
     assert.deepEqual(fixture.calls.find(r => r.method === 'PUT')!.body, bytes);
     if (failure === 'none') {
-      await until(() => parts().length === 10);
-      assert.deepEqual(parts().slice(4, 9), [
+      await until(() => parts().length === 9);
+      assert.deepEqual(parts().slice(4, 8), [
         { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.6.0' },
         { type: 'text', value: 'Here it is:\nHidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
-        { type: 'text', value: 'Unwrapped once. Postern no longer keeps it.' },
         { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.6.0' }
       ]);
-      assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
+      assert.ok(parts()[8].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
     } else {
       assert.ok(store.turns(5).some(turn => turn.outcome === 'failed'));
@@ -1166,11 +1165,9 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
         assert.equal(parts().filter(p => p.value?.startsWith('Here it is:')).length, failure === 'note' ? 4 : 1);
         assert.equal(parts().filter(p => p.attachment_id).length, failure === 'note' ? 0 : failure === 'photo' ? 4 : 1);
         assert.equal(fixture.calls.filter(r => r.method === 'PUT').length, 1);
-        if (failure !== 'closing') {
-          await until(() => store.turns(4).length === 4);
-          assert.ok(parts().at(-1).value.startsWith(token + ' was partly delivered at '));
-          assert.ok(parts().at(-1).value.endsWith(`; the ${failure} didn't go through.`));
-        }
+        await until(() => store.turns(4).length === 4);
+        assert.ok(parts().at(-1).value.startsWith(token + ' was partly delivered at '));
+        assert.ok(parts().at(-1).value.endsWith(`; the ${failure} didn't go through.`));
         assert.equal(drops.claim(token, clock), undefined);
       } else {
         assert.equal(parts().length, 4);
@@ -1183,7 +1180,7 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
     assert.equal(turns.at(-1).input, '[photo]');
     assert.ok(turns.at(-2).replies.includes('[image]'));
     if (failure === 'none') assert.deepEqual(turns[0].replies, [
-      '[image]', 'Here it is:\n[kept text]', '[photo]', 'Unwrapped once. Postern no longer keeps it.'
+      '[image]', 'Here it is:\n[kept text]', '[photo]'
     ]);
     assert.doesNotMatch(JSON.stringify([turns, store.turns(10)]), /https:|secret=|private-id|Hidden 315|Rex|example photo data/);
     assert.ok(!JSON.stringify(turns).includes(bytes.toString('base64')));

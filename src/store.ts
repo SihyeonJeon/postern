@@ -245,7 +245,6 @@ export class SQLiteStore implements Store {
         const outcome = turn.outcome === 'uncertain' ? 'uncertain'
           : turn.outcome === 'complete' && job.cursor > 0 && job.cursor === job.plan?.length ? 'accepted'
           : !job.cursor || !next ? 'failed'
-          : job.cursor === job.plan!.length - 1 ? 'closing'
           : next.kind === 'text' ? 'note' : 'photo';
         this.drops!.settleRelease(job.dropTurn.releaseId, job.event.speaker.handle, outcome,
           finishedAt ?? job.acceptedAt ?? job.receivedAt);

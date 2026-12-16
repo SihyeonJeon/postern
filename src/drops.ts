@@ -664,7 +664,7 @@ export class Drops {
     return format(copy['answer-only'], { tries: triesLeft(copy, left) });
   }
 
-  settleRelease(id: string, recipient: string, outcome: 'accepted' | 'failed' | 'uncertain' | 'note' | 'photo' | 'closing', now: number) {
+  settleRelease(id: string, recipient: string, outcome: 'accepted' | 'failed' | 'uncertain' | 'note' | 'photo', now: number) {
     const drop = this.db.prepare('SELECT * FROM drops WHERE id = ? AND releasing = 1').get(id) as Drop | undefined;
     if (!drop) return;
     if (outcome === 'failed') {
@@ -698,10 +698,6 @@ export class Drops {
     replies.push(this.image('unwrapped'));
     if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
     if (setup.photo) replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto' } });
-    if (drop) {
-      const text = copy.closing;
-      replies.push({ text, publicText: text });
-    }
     return drop?.source === 'linq' ? drop.id : undefined;
   }
 }
