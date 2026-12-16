@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2
+
+- Page scripts, styles and gift images carry the release version in their address, so a release is not served from a four-hour cache.
+
 ## 1.7.1
 
 - The wrap confirmation is two sentences shorter: the CANCEL line and the note about who can be texted first are gone. MINE still lists gifts and CANCEL still works.

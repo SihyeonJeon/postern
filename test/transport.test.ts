@@ -885,7 +885,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   await post('v1-open', `OPEN ${token}`, other, 'recipient');
   await until(() => Boolean(text(4)));
   assert.match(text(4), /Which dog/);
-  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg?v=1.6.0');
+  assert.equal(fixture.writes()[3].body.message.parts[0].url, `https://example.test/img/arrived.jpg?v=${appVersion}`);
   await post('v1-answer', 'Bori', other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was unwrapped at')));
   await until(() => store.publicTurns(5, true, true).some(turn => turn.input === '[answer]'));
@@ -903,7 +903,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(used, /on 14 Dec 2026. Wrap one back: text START to Postern./);
   assert.match(used, /body=START">Text START/);
   assert.doesNotMatch(used, /Hidden 8271|Which dog|Bori/);
-  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg\?v=1.6.0"/);
+  for (const page of [unknown, landing, used]) assert.ok(new RegExp('property="og:image" content="[^"]*/img/arrived\\.jpg\\?v=' + appVersion.replaceAll('.', '\\.') + '"').test(page));
   await post('v1-used', `OPEN ${token}`, other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No gift')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
@@ -1150,11 +1150,11 @@ for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
     if (failure === 'none') {
       await until(() => parts().length === 10);
       assert.deepEqual(parts().slice(4, 9), [
-        { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.6.0' },
+        { type: 'media', url: `https://example.test/img/unwrapped.jpg?v=${appVersion}` },
         { type: 'text', value: 'Here it is:' },
         { type: 'text', value: 'Hidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
-        { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.6.0' }
+        { type: 'media', url: `https://example.test/img/opened.jpg?v=${appVersion}` }
       ]);
       const effects = fixture.calls.filter(r => r.path.endsWith('/messages')).map(r => r.body.message.effect);
       assert.deepEqual(effects.slice(5, 7), [{ type: 'screen', name: 'confetti' }, { type: 'bubble', name: 'invisible' }]);
@@ -1289,7 +1289,7 @@ for (const mode of ['accepted', 'no question', '2008', 'text failure', 'unknown'
       assert.ok(writes[0].path.endsWith('/chats'));
       assert.equal(writes[0].body.from, line);
       assert.deepEqual(writes[0].body.to, [other]);
-      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg?v=1.6.0' });
+      assert.deepEqual(parts[0], { type: 'media', url: `https://example.test/img/arrived.jpg?v=${appVersion}` });
       if (mode !== '2008') {
         assert.ok(writes[1].path.endsWith('/friend/messages'));
         assert.equal(parts[1].value, '민지 & "J" wrapped a gift for you 🎁 Reply OK to ' +

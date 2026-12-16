@@ -12,9 +12,9 @@ import { readFileSync } from 'node:fs';
 import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
-// Cache key for page assets and gift images. The running version is appVersion.
-export const dropVersion = '1.6.0';
 export const appVersion: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+// Cache key for page assets and gift images: every release fetches them fresh.
+export const dropVersion = appVersion;
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = en.greeting;
