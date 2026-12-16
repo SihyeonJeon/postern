@@ -154,7 +154,24 @@ export class LinqClient {
     return { chatId: result.chat.id, messageId: result.chat.message.id };
   }
 
+  /** When set, the line's contact card (name and photo) is shared once a day in each chat after a message goes out. */
+  shareCard = false;
+  private shared = new Map<string, number>();
+
   async execute(chatId: string, action: OutboundAction, idempotencyKey: string): Promise<Receipt | void> {
+    const receipt = await this.run(chatId, action, idempotencyKey);
+    const day = Math.floor(this.now() / 86_400_000);
+    if (this.shareCard && ['text', 'link', 'attachment'].includes(action.kind) && this.shared.get(chatId) !== day) {
+      this.shared.set(chatId, day);
+      if (this.shared.size > 5000) this.shared.delete(this.shared.keys().next().value!);
+      // Best effort: Linq documents that sharing may not take effect in every chat.
+      this.request('POST', `/chats/${encodeURIComponent(chatId)}/share_contact_card`)
+        .then(response => response.body?.cancel(), () => { this.shared.delete(chatId); });
+    }
+    return receipt;
+  }
+
+  private async run(chatId: string, action: OutboundAction, idempotencyKey: string): Promise<Receipt | void> {
     const chat = `/chats/${encodeURIComponent(chatId)}`;
     const target = (id: string) => `/messages/${encodeURIComponent(id)}`;
     const content = (parts: object[]) => ({ parts, idempotency_key: idempotencyKey });

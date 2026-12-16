@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2 · 2026-12-16
+Asked for by the operator: show a name and icon in Messages where the phone number was.
+- The Linq line has a contact card: name Postern, the mascot as photo.
+- With LINQ_SHARE_CARD=true, Postern shares that card in a chat once a day after it sends a message there.
+
 ## 1.6.1 · 2026-12-16
 From the operator's review: the last text after a gift unwraps ("Unwrapped once. Postern no longer keeps it." / "한 번 열렸어요. Postern 서버에서는 지웠어요.") read as noise.
 - That text is no longer sent. The unwrap ends with the note or photo.

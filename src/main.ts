@@ -16,6 +16,7 @@ const module = env.BRAIN_MODULE ? await import(pathToFileURL(env.BRAIN_MODULE).h
 const customBrain: Brain | undefined = module.brain;
 if (env.BRAIN_MODULE && typeof customBrain !== 'function') throw new Error('Brain module must export brain');
 const client = env.LINQ_API_TOKEN ? new LinqClient(env.LINQ_API_TOKEN, line) : undefined;
+if (client && env.LINQ_SHARE_CARD === 'true') client.shareCard = true;
 const store = env.STORE_PATH ? new SQLiteStore(env.STORE_PATH) : new MemoryStore();
 const dailyKey = env.DUEL_DAILY_KEY;
 if (!customBrain && (env.NODE_ENV === 'production' || env.STORE_PATH || env.LINQ_SEND_ENABLED === 'true') && !dailyKey) {
