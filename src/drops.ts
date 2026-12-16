@@ -28,7 +28,7 @@ type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTr
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
-type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' } };
+type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' }; split?: OutboundAction[] };
 type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened';
 type Notice = { owner: string; chat: string; id: string; plan: OutboundAction[] };
 export type Direct = {
@@ -726,7 +726,13 @@ export class Drops {
       this.opened(drop, now);
     }
     replies.push(this.image('unwrapped'));
-    if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
+    if (setup.content && drop?.source === 'linq') {
+      // On the phone the opening line arrives with confetti and the note in invisible ink, to be rubbed open.
+      const reply: Reply = { text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) };
+      Object.defineProperty(reply, 'split', { enumerable: false, value: [
+        { kind: 'text', text: copy['unwrapped-head'], screen: 'confetti' }, { kind: 'text', text: setup.content, invisible: true }] });
+      replies.push(reply);
+    } else if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
     if (setup.photo) replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto' } });
     return drop?.source === 'linq' ? drop.id : undefined;
   }

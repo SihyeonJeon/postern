@@ -27,7 +27,7 @@ export type Media = { url: string; attachmentId?: never } | { attachmentId: stri
 
 export type OutboundAction =
   | { kind: 'link'; url: string }
-  | { kind: 'text'; text: string; invisible?: boolean; purchaseReceipt?: true; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
+  | { kind: 'text'; text: string; invisible?: boolean; screen?: 'confetti'; purchaseReceipt?: true; binding?: 'quote' | 'counter'; replyTo?: { messageId: string; partIndex?: number } }
   | { kind: 'attachment'; media: Media }
   | { kind: 'typing' | 'read' }
   | { kind: 'tapback'; messageId: string; operation: 'add' | 'remove';

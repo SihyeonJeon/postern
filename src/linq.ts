@@ -206,7 +206,8 @@ export class LinqClient {
       case 'text': {
         const reply = action.replyTo;
         const reply_to = reply ? { message_id: reply.messageId, part_index: reply.partIndex } : undefined;
-        const effect = action.invisible ? { type: 'bubble', name: 'invisible' } : undefined;
+        const effect = action.invisible ? { type: 'bubble', name: 'invisible' }
+          : action.screen ? { type: 'screen', name: action.screen } : undefined;
         const body = { message: { ...content([text(action.text)]), reply_to, effect } };
         if (!action.binding && !action.purchaseReceipt) return send('POST', `${chat}/messages`, body);
         const response = await this.request('POST', `${chat}/messages`, body);

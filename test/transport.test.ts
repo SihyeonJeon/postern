@@ -1147,14 +1147,17 @@ for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
       { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
     assert.deepEqual(fixture.calls.find(r => r.method === 'PUT')!.body, bytes);
     if (failure === 'none') {
-      await until(() => parts().length === 9);
-      assert.deepEqual(parts().slice(4, 8), [
+      await until(() => parts().length === 10);
+      assert.deepEqual(parts().slice(4, 9), [
         { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.6.0' },
-        { type: 'text', value: 'Here it is:\nHidden 315.' },
+        { type: 'text', value: 'Here it is:' },
+        { type: 'text', value: 'Hidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
         { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.6.0' }
       ]);
-      assert.ok(parts()[8].value.startsWith(token + ' was unwrapped at '));
+      const effects = fixture.calls.filter(r => r.path.endsWith('/messages')).map(r => r.body.message.effect);
+      assert.deepEqual(effects.slice(5, 7), [{ type: 'screen', name: 'confetti' }, { type: 'bubble', name: 'invisible' }]);
+      assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
     } else {
       assert.ok(store.turns(5).some(turn => turn.outcome === 'failed'));

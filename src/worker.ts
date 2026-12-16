@@ -175,7 +175,7 @@ export class Worker {
         const queuedStop = this.store.stopQueued(job.event.chat.id, job.id);
         const isStop = job.event.kind === 'message' && job.event.text.trim().toUpperCase() === 'STOP';
         const result = this.enabled && (!queuedStop || isStop) ? drops.run(job.event, at, prepared, photo) : { replies: [], input: undefined };
-        job.plan = result.replies.map(reply => reply.action ?? { kind: 'text', text: reply.text });
+        job.plan = result.replies.flatMap(reply => reply.split ?? [reply.action ?? { kind: 'text', text: reply.text }]);
         job.direct = 'direct' in result ? result.direct : undefined;
         job.dropTurn = { releaseId: 'releaseId' in result ? result.releaseId : undefined, input: result.input, replies: result.replies.map(reply => reply.publicText) };
         this.store.save(job);

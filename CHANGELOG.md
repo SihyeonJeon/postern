@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.9 · 2026-12-16
+Asked for by the operator after seeing what else Linq offers.
+- On the phone, "Here it is:" arrives with the confetti screen effect and the note follows in invisible ink, so the recipient rubs it open. The browser tester is unchanged.
+
 ## 1.6.8 · 2026-12-16
 Asked for by the operator: a snowy Christmas background in every chat, new ones included; and the setup-message sentence removed.
 - With LINQ_CHAT_BACKGROUND set to an image address, Postern sets that photo as the chat background once per chat, after its first message there.
