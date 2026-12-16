@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.7 · 2026-12-16
+From the phone record of a tester's fuzz text: a question of several hundred characters was accepted and sent whole to the recipient.
+- A question longer than 200 characters is not accepted; Postern asks for it again.
+
 ## 1.6.6 · 2026-12-16
 Asked for by the operator: a day lock for a run of nonsense, with the nonsense judged well, and caching for ordinary wrapping.
 - The agent marks each text as noise or not (greetings alone, small talk, general questions, filler, random characters are noise; gift details, short answers, questions about Postern and thinking aloud are not). Noise gets fixed copy.

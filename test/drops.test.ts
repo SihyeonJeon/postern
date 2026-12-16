@@ -1051,3 +1051,11 @@ test('twelve texts in a row that move no gift forward lock the agent even when n
   for (let i = 0; i < 11; i++) assert.equal((await send('hmm ' + i, { action: 'update', reply: 'Take your time.' })).replies[0].text, 'Take your time.');
   assert.match((await send('hmm 11', { action: 'update', reply: 'Take your time.' })).replies[0].text, /until this time tomorrow/);
 });
+
+test('a question over 200 characters is not accepted', async t => {
+  const { send, drops } = agentFixture(t);
+  const long = 'q'.repeat(201) + '?';
+  await send('hi ' + long + ' Pip', { action: 'wrap', note: 'hi', question: long, answers: ['Pip'], anonymous: true });
+  await send('hi Ask: ' + long + ' Answer: Pip', { action: 'other', reply: '' });
+  assert.equal(drops.counts().kept, 0);
+});

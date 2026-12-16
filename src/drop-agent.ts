@@ -136,7 +136,7 @@ export function applyProposal(value: unknown, previous: Draft | undefined, text:
     gift.anonymous = true;
   }
   if (value.question !== null) {
-    if (!normalized(value.question)) return;
+    if (!normalized(value.question) || Array.from(value.question.trim()).length > 200) return;
     gift.question = value.question.trim();
   }
   if (value.answers !== null) {

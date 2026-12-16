@@ -264,7 +264,7 @@ export class Drops {
     if (this.config.agent) {
       const labeled = parseSetup(text, now);
       if (labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
-          Array.from(labeled.content).length <= 500 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
+          Array.from(labeled.content).length <= 500 && Array.from(labeled.question).length <= 200 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
       // While the day lock is on, no agent call is made for this sender. A complete labeled gift still wraps.
