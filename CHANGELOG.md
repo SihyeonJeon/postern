@@ -4,7 +4,7 @@
 From the operator's phone run: after wrapping, "you send it" plus a number was refused, and the bare number that followed was wrapped as a new gift.
 - A phone number sent within 30 minutes of wrapping texts that gift to the number when it has texted Postern before; otherwise Postern says to forward the card. The wrap reply now says this.
 - A phone number alone is never kept as a note.
-- Model calls are capped at 40 per sender and 3,000 in total per day; past a cap the labeled format (Keep: Ask: Answer:) still wraps without the model. 146 tests.
+- Optional caps on model calls per sender and per day (off by default). 146 tests.
 - Labels such as 상:, 선물:, prize: give the note. A gift finished in one message wraps even when the model answers with a follow-up. First messages 40/40 on gpt-6-luna (duel/v1.4.0/probe-first7.log). 145 tests.
 
 ## 1.4.0 · 2026-12-16 (event v2)

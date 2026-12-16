@@ -264,7 +264,7 @@ export class Drops {
       const language = event.source === 'web'
         ? (/[\uac00-\ud7a3]/u.test([...draft?.messages ?? [], text].join(' ')) ? 'ko' : 'en')
         : catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
-      const caps = this.config.agentCaps ?? { sender: 40, all: 3000 };
+      const caps = this.config.agentCaps ?? { sender: Infinity, all: Infinity };
       const day = Math.floor(now / 86_400_000);
       if (this.agentCalls.day !== day) this.agentCalls = { day, all: 0, senders: new Map() };
       const used = this.agentCalls.senders.get(owner) ?? 0;
