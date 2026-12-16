@@ -268,7 +268,7 @@ export class Drops {
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
       // After five off-topic turns in a row the agent rests for an hour for this sender; START or a labeled gift ends it.
-      if (!draft && !photo && (state.quietUntil ?? 0) > now) return;
+      if (!photo && ((state.quietUntil ?? 0) > now || Array.from(text).length > 1000)) return;
       const language = event.source === 'web'
         ? (/[\uac00-\ud7a3]/u.test([...draft?.messages ?? [], text].join(' ')) ? 'ko' : 'en')
         : catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
@@ -507,7 +507,7 @@ export class Drops {
         return result;
       }
       const complete = prepared && 'content' in prepared && prepared.question && prepared.answer;
-      if (!draft && !photo && !proposal && !complete && (state.quietUntil ?? 0) > now) return result;
+      if (!photo && !proposal && !complete && (state.quietUntil ?? 0) > now) return result;
       const none = upper === 'NONE' && Boolean(previous || photo);
       if (proposal && !update) {
         reply(!previous?.content && !previous?.photo ? copy['needs-content'] :
@@ -536,7 +536,19 @@ export class Drops {
           } else if (update.reply.trim()) reply(update.reply, '[reply]');
           return result;
         }
-        if (state.offTopic) { delete state.offTopic; save(); }
+        // A turn that leaves the draft as it was counts like off-topic text: five in a row end in the quiet hour.
+        const core = (d?: typeof previous) => JSON.stringify({ ...d, content: d?.content ?? '', messages: undefined });
+        if (update.action === 'update' && !photo && core(update.gift) === core(previous)) {
+          state.offTopic = (state.offTopic ?? 0) + 1;
+          if (state.offTopic >= 5) {
+            reply(copy['off-topic-last']);
+            delete state.offTopic;
+            state.quietUntil = now + hour;
+            save();
+            return result;
+          }
+          save();
+        } else if (state.offTopic) { delete state.offTopic; save(); }
         setup = update.gift;
       } else if (prepared && 'content' in prepared && prepared.question && prepared.answer) {
         setup = { ...previous, ...prepared, content: prepared.content || previous?.content || '' };

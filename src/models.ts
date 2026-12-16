@@ -189,7 +189,7 @@ export function senderAgent(key: string | undefined, model: string): SenderAgent
       method: 'POST', redirect: 'error', signal,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model, store: false, reasoning: { effort: 'none' }, instructions: senderSystem,
+        model, store: false, reasoning: { effort: 'none' }, max_output_tokens: 700, instructions: senderSystem,
         input: JSON.stringify(input),
         text: { format: { type: 'json_schema', name: 'sender_turn', strict: true, schema } }
       })

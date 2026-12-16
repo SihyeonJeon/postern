@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.5 · 2026-12-16
+From the live record of a patience test: twelve texts in a row inside one unfinished gift each made a model call.
+- A text that leaves the unfinished gift as it was now counts like off-topic text. Five in a row end in the quiet hour, with or without an unfinished gift.
+- Text longer than 1,000 characters is not sent to the model.
+- A model answer is capped at 700 output tokens.
+
 ## 1.6.4 · 2026-12-16
 Asked for by the operator: every fixed line is written ahead in both languages.
 - The 31 phone lines that Korean numbers still got in English (notices, MINE, the sample, wait and lock lines) are now written in Korean. A +82 number gets Korean; every other number gets English.

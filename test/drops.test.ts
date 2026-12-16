@@ -1039,3 +1039,20 @@ test('off-topic text gets the how-to once, then a reminder, then an hour without
   assert.equal(inputs.length, asked + 1);
   assert.match(gift.replies[0].text, /Wrapped as/);
 });
+
+test('five turns in a row that leave the draft unchanged end in the quiet hour; long text never reaches the agent', async t => {
+  const { send, inputs } = agentFixture(t);
+  await send('wrap hi', { action: 'update', note: 'hi', reply: 'What question should open it?' });
+  for (let i = 0; i < 4; i++) {
+    const turn = await send('hmm ' + i, { action: 'update', reply: 'What question should open it?' });
+    assert.equal(turn.replies[0].text, 'What question should open it?');
+  }
+  const fifth = await send('hmm 4', { action: 'update', reply: 'What question should open it?' });
+  assert.match(fifth.replies[0].text, /quiet for an hour/);
+  const asked = inputs.length;
+  assert.equal((await send('still here')).replies.length, 0);
+  assert.equal(inputs.length, asked);
+  await send('START');
+  await send('x'.repeat(1001), { action: 'other', reply: '' });
+  assert.equal(inputs.length, asked);
+});
