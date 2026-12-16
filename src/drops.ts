@@ -24,7 +24,7 @@ const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTI
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard'];
-type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number };
+type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; last?: { code: string; at: number } };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
@@ -107,6 +107,13 @@ export class Drops {
   delivered(direct: Direct) {
     this.db.prepare('INSERT OR IGNORE INTO drop_direct SELECT code, ? FROM drops WHERE code = ?')
       .run(this.handleHash(direct.to), direct.code);
+  }
+
+  // A phone number sent within 30 minutes of wrapping, with no draft open, names who gets that gift.
+  private laterNumber(state: State, text: string, now: number) {
+    if (!state.last || now - state.last.at > 30 * 60_000 || /[:：=]/.test(text) || Array.from(text).length > 60) return;
+    const found = /\+?\d[\d ()-]{7,}\d/.exec(text);
+    return found ? phone(found[0]) : undefined;
   }
 
   private latest(handle: string, now: number) {
@@ -243,7 +250,7 @@ export class Drops {
       const command = upper.replace(/^🎁\s*/u, '');
       if ((!text && !draft) || upper === 'STOP' || upper === 'MINE' || command === 'START' || command === '시작' ||
           manageCode.test(upper) || openCode.test(command) || (!draft && !state.clarify && bareCode.test(command)) ||
-          (answering && upper === 'NONE') ||
+          (answering && upper === 'NONE') || (!draft && event.source === 'linq' && this.laterNumber(state, text, now)) ||
           (event.source === 'linq' && directReply.test(text) && this.latest(event.speaker.handle, now))) return;
     }
     if (this.config.agent) {
@@ -290,6 +297,29 @@ export class Drops {
 
     const draft = this.draft(owner, now);
     const clearDraft = () => this.db.prepare('DELETE FROM drop_drafts WHERE owner = ?').run(owner);
+    const later = !draft && !hasAttachment && event.source === 'linq' ? this.laterNumber(state, text, now) : undefined;
+    const lastDrop = later ? this.drop(state.last!.code) : undefined;
+    if (later && lastDrop && lastDrop.owner === owner && lastDrop.expiry > now) {
+      const setup = this.crypto.open<Gift>(lastDrop.sealed, lastDrop.id);
+      result.input = 'To: [phone]';
+      const known = this.db.prepare('SELECT 1 FROM drop_known WHERE hash = ?').get(this.handleHash(later));
+      if (!known || this.isStopped('linq:' + later)) reply(copy['later-unknown']);
+      else {
+        const recipient = catalog(later);
+        const sent = format(copy['later-sent'], { CODE: lastDrop.code });
+        result.direct = {
+          code: lastDrop.code, to: later, image: this.image('arrived').action.media.url,
+          text: format(setup.from ? recipient['direct-invite'] : recipient['direct-invite-anonymous'], {
+            from: setup.from ?? '', tail: recipient[setup.question ? 'direct-invite-tail' : 'direct-invite-noquestion-tail']
+          }),
+          success: { text: sent, publicText: format(copy['later-sent'], { CODE: '[code]' }) }
+        };
+        reply(copy['direct-failed']);
+        delete state.last;
+        save();
+      }
+      return result;
+    }
     if (upper === 'STOP' && !hasAttachment) {
       if (draft) clearDraft();
       state.stopped = true;
@@ -567,6 +597,7 @@ export class Drops {
         savePhoto(setup, code);
         if (draft) clearDraft();
         if (event.source === 'linq') this.count('kept');
+        if (event.source === 'linq') { state.last = { code, at: now }; save(); }
         const to = event.source === 'linq' ? setup.to : undefined;
         const known = to && this.db.prepare('SELECT 1 FROM drop_known WHERE hash = ?').get(this.handleHash(to));
         const forward = event.source === 'web' ? copy['web-forward']

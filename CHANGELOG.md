@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 · 2026-12-16
+From the operator's phone run: after wrapping, "you send it" plus a number was refused, and the bare number that followed was wrapped as a new gift.
+- A phone number sent within 30 minutes of wrapping texts that gift to the number when it has texted Postern before; otherwise Postern says to forward the card. The wrap reply now says this.
+- A phone number alone is never kept as a note.
+- Labels such as 상:, 선물:, prize: give the note. A gift finished in one message wraps even when the model answers with a follow-up. First messages 40/40 on gpt-6-luna (duel/v1.4.0/probe-first7.log). 145 tests.
+
 ## 1.4.0 · 2026-12-16 (event v2)
 From three v1 tester notes (@ashish, @2much2ba, @duc-34):
 - One word to unwrap. The wrap reply said UNWRAP while the browser friend box, the gift page button and three replies said OPEN. Every instruction now says UNWRAP; OPEN and 열기 still work.

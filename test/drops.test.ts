@@ -479,7 +479,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
   const kept = send('Ask: where did we first meet? Answer: Busan / Pusan', alice, at);
   const token = code(kept[0]);
   assert.deepEqual(kept, [
-    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). From: anonymous. Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them. MINE lists your gifts, CANCEL ${token} deletes this one.`,
+    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). From: anonymous. Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them. Or send me their number and I'll text it, if they have texted Postern before. MINE lists your gifts, CANCEL ${token} deletes this one.`,
     'https://example.test/o/' + token
   ]);
   assert.deepEqual(send('   🎁 Unwrap ' + token.toLowerCase() + '  ', bob, at), [
@@ -691,7 +691,7 @@ test('phone language follows each participant, including the opening receipt and
     'Postern이에요 🎁 누구에게 무엇을 포장할까요? 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.');
   const gift = step('오늘 저녁은 내가 살게. 질 문 ： 우리 처음 만난 곳? 정 답： 부산 / Busan', korean, at);
   const token = gift.replies[0].text.slice(0, 4);
-  assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달해 주세요. 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL ${token}.`);
+  assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달해 주세요. 상대 번호를 보내 주시면 제가 문자로 보내 드려요. Postern에 문자한 기록이 있는 번호만 돼요. 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL ${token}.`);
   assert.doesNotMatch(gift.replies[0].publicText, /부산|Busan|처음|저녁/);
   assert.match(send('열기 ' + token, bob, at)[1], /^Someone wrapped/);
   assert.equal(send('Busan', bob, at)[1], 'Here it is:\n오늘 저녁은 내가 살게.');
@@ -944,4 +944,27 @@ test('after the From question a name the sender did not type is ignored', async 
   await send('Keep hi for Jay, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
   const edited = await send('change the answer to Rex', { action: 'wrap', from: 'Jay', answers: ['Rex'] });
   assert.match(edited.replies[0].text, /answer: Rex.*From: anonymous\./s);
+});
+
+test('a number sent after wrapping texts that gift to a known recipient and never becomes a note', async t => {
+  const { send, drops, inputs } = agentFixture(t);
+  await send('hello', { action: 'other', reply: 'hi' }, bob);
+  const wrapped = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], anonymous: true });
+  assert.match(wrapped.replies[0].text, /send me their number/);
+  const code = /Wrapped as (\w{4})/.exec(wrapped.replies[0].text)![1];
+  const asked = inputs.length;
+  const stranger = await send('send it to +1 202 555 0199');
+  assert.equal(inputs.length, asked);
+  assert.equal(stranger.direct, undefined);
+  assert.match(stranger.replies[0].text, /hasn't texted Postern/);
+  const later = await send('네가 보내줘 ' + bob);
+  assert.equal(inputs.length, asked);
+  assert.equal(later.direct?.to, bob);
+  assert.equal(later.direct?.code, code);
+  assert.match(later.direct!.success.text, new RegExp('texted gift ' + code));
+  assert.doesNotMatch(later.direct!.success.publicText, new RegExp(code));
+  assert.equal(drops.counts().kept, 1);
+  const again = await send(bob, { action: 'wrap', note: bob, anonymous: true });
+  assert.equal(drops.counts().kept, 1);
+  assert.doesNotMatch(again.replies[0].text, /Wrapped/);
 });

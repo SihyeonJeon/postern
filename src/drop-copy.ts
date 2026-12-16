@@ -10,7 +10,7 @@ export const en = {
   'wrong-custom': '{text}\n{tries} left.',
   'from-anonymous': 'anonymous',
   'opens-after': 'Opens after {stamp}. ',
-  forward: 'Forward the card below to them.',
+  forward: "Forward the card below to them. Or send me their number and I'll text it, if they have texted Postern before.",
   'direct-sent-line': 'Sent straight to them. The card below works too.',
   'direct-unknown-line': "They haven't texted Postern before, so I can't text them first. Forward the card below.",
   'direct-invite': '{from} wrapped a gift for you 🎁 {tail}',
@@ -18,6 +18,8 @@ export const en = {
   'direct-invite-tail': 'Reply OK to see the question.',
   'direct-invite-noquestion-tail': 'Reply OK to unwrap it.',
   'direct-failed': "I couldn't text them first. Forward the card instead.",
+  'later-sent': 'Sent 🎁 I texted gift {CODE} to them.',
+  'later-unknown': "That number hasn't texted Postern before, so I can't start the conversation. Forward the card above.",
   arrival: '{from} wrapped a gift for you 🎁\nAnswer to unwrap it: “{question}” You have {tries}.',
   'arrival-anonymous': 'Someone wrapped a gift for you 🎁\nAnswer to unwrap it: “{question}” You have {tries}.',
   'wrong-2': 'Not quite. 2 tries left.',
@@ -87,6 +89,8 @@ export const ko: Partial<Catalog> = {
   'direct-invite-anonymous': '누군가 선물을 포장해 보냈어요 🎁 {tail}',
   'direct-invite-noquestion-tail': '열어 보려면 OK라고 답해 주세요.',
   'direct-failed': '상대에게 문자를 보내지 못했어요. 카드를 전달해 주세요.',
+  'later-sent': '{CODE} 선물을 상대에게 문자로 보냈어요 🎁',
+  'later-unknown': '그 번호는 Postern에 문자한 기록이 없어서 제가 문자를 시작할 수 없어요. 위 카드를 전달해 주세요.',
   'arrival': '{from}님이 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “{question}” 기회는 {n}번이에요.',
   'arrival-anonymous': '누군가 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “{question}” 기회는 {n}번이에요.',
   'wrong-2': '아쉬워요. 2번 남았어요.',
@@ -105,7 +109,7 @@ export const ko: Partial<Catalog> = {
   'invalid-number': '번호를 알아보지 못했어요. 받는 사람: +82 10 1234 5678처럼 보내거나, 번호 없이 보내 주세요.',
   'wrapped-question': '“{question}”의 답({answers})을 맞히면 한 번 열려요.',
   'answer-join': ' 또는 ',
-  forward: '아래 카드를 상대에게 전달해 주세요.',
+  forward: '아래 카드를 상대에게 전달해 주세요. 상대 번호를 보내 주시면 제가 문자로 보내 드려요. Postern에 문자한 기록이 있는 번호만 돼요.',
   'direct-invite-tail': '질문을 보려면 OK라고 답해 주세요.'
 };
 
