@@ -506,12 +506,12 @@ export class Drops {
       }
       const complete = prepared && 'content' in prepared && prepared.question && prepared.answer;
       if (!photo && !proposal && !complete && (state.quietUntil ?? 0) > now) return result;
-      // Noise is text the agent marked off-topic; it gets fixed copy, never a model answer. Five noise texts in a row, or ten
+      // Noise is text the agent marked off-topic; it gets fixed copy, never a model answer. Five noise texts in a row, or twelve
       // texts in a row that move no gift forward, lock the agent for this sender for a day. Returns true when it replied.
       const noise = (offtopic: boolean) => {
         state.offTopic = (state.offTopic ?? 0) + (offtopic ? 1 : 0);
         state.idle = (state.idle ?? 0) + 1;
-        const locked = state.offTopic >= 5 || state.idle >= 10;
+        const locked = state.offTopic >= 5 || state.idle >= 12;
         if (locked) {
           delete state.offTopic;
           delete state.idle;
@@ -525,6 +525,8 @@ export class Drops {
       const progress = () => { if (state.offTopic || state.idle) { delete state.offTopic; delete state.idle; save(); } };
       const none = upper === 'NONE' && Boolean(previous || photo);
       if (proposal && !update) {
+        // An agent answer the checks reject moves nothing forward either.
+        if (noise(false)) return result;
         reply(!previous?.content && !previous?.photo ? copy['needs-content'] :
           answering ? copy['ask-answer'] : previous.photo && !previous.question ? copy['photo-received'] : copy.clarify);
         return result;

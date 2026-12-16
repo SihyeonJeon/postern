@@ -3,7 +3,7 @@
 ## 1.6.6 · 2026-12-16
 Asked for by the operator: a day lock for a run of nonsense, with the nonsense judged well, and caching for ordinary wrapping.
 - The agent marks each text as noise or not (greetings alone, small talk, general questions, filler, random characters are noise; gift details, short answers, questions about Postern and thinking aloud are not). Noise gets fixed copy.
-- Five noise texts in a row, or ten texts in a row that move no gift forward, lock the agent for that sender until the same time next day. START does not lift it. A gift sent complete in one text still wraps.
+- Five noise texts in a row, or twelve texts in a row that move no gift forward (answers the checks reject included), lock the agent for that sender until the same time next day. START does not lift it. A gift sent complete in one text still wraps.
 - The agent's instructions are sent as one cached prefix kept 12 hours. Measured on three calls: 1,199 of about 1,300 input tokens read from cache on the second and third. Before, every call wrote its whole input to the cache and read none.
 
 ## 1.6.5 · 2026-12-16

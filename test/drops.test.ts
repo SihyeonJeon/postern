@@ -1045,9 +1045,9 @@ test('noise gets the how-to once, then a reminder; five in a row lock the agent 
   assert.equal(later.replies[0].text, 'What question should open it?');
 });
 
-test('ten texts in a row that move no gift forward lock the agent even when none is marked noise', async t => {
+test('twelve texts in a row that move no gift forward lock the agent even when none is marked noise', async t => {
   const { send } = agentFixture(t);
   await send('wrap hi', { action: 'update', note: 'hi', reply: 'What question should open it?' });
-  for (let i = 0; i < 9; i++) assert.equal((await send('hmm ' + i, { action: 'update', reply: 'Take your time.' })).replies[0].text, 'Take your time.');
-  assert.match((await send('hmm 9', { action: 'update', reply: 'Take your time.' })).replies[0].text, /until this time tomorrow/);
+  for (let i = 0; i < 11; i++) assert.equal((await send('hmm ' + i, { action: 'update', reply: 'Take your time.' })).replies[0].text, 'Take your time.');
+  assert.match((await send('hmm 11', { action: 'update', reply: 'Take your time.' })).replies[0].text, /until this time tomorrow/);
 });
