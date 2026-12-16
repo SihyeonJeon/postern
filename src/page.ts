@@ -15,7 +15,7 @@ const escape = (value: string | number) => String(value).replace(/[&<>"']/g, ch 
 export async function pageAsset(path: string, response: ServerResponse) {
   const type = path === '/page.css' || path === '/fonts/pretendardvariable-dynamic-subset.css' ? 'text/css; charset=utf-8'
     : path === '/page.js' ? 'text/javascript; charset=utf-8'
-    : /^\/img\/(?:arrived|unwrapped|locked|opened|avatar)\.jpg$/.test(path) ? 'image/jpeg'
+    : /^\/img\/(?:arrived|unwrapped|locked|opened|avatar|snow)\.jpg$/.test(path) ? 'image/jpeg'
     : /^\/img\/(?:arrived|unwrapped|locked|opened)\.webp$/.test(path) ? 'image/webp'
     : /^\/fonts\/(?:Fredoka-SemiBold|JetBrainsMono-(?:Regular|Bold)|woff2-dynamic-subset\/PretendardVariable\.subset\.\d{1,3})\.woff2$/.test(path) ? 'font/woff2'
     : /^\/fonts\/LICENSE-(?:Fredoka|Pretendard|JetBrainsMono)\.txt$/.test(path) || path === '/CHANGELOG.md' ? 'text/plain; charset=utf-8'
