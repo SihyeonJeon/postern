@@ -11,7 +11,7 @@ import type { Event, OutboundAction } from './types.ts';
 import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
-export const dropVersion = '1.3.0';
+export const dropVersion = '1.4.0';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = en.greeting;
@@ -537,7 +537,8 @@ export class Drops {
       } else if (expiry <= now) reply(copy['ended']);
       else if (update?.action === 'update') {
         saveDraft(setup);
-        reply(update.reply, '[reply]');
+        if (update.askFrom) reply(copy['ask-from']);
+        else reply(update.reply, '[reply]');
       } else if (setup.needsAnswer || (setup.question && (!setup.answer || invalid))) {
         delete setup.answer;
         saveDraft(setup);

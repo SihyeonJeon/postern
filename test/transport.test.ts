@@ -863,14 +863,14 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   }
   const unknown = await get('/o/0000').then(response => response.text());
   assert.match(unknown, /Someone left you something with Postern\.<\/p>/);
-  assert.match(unknown, /body=OPEN%200000/);
+  assert.match(unknown, /body=UNWRAP%200000/);
   assert.equal(await get('/o/' + token).then(response => response.text()), landing);
   assert.deepEqual(drops.counts(), before);
   const home = await get('/').then(response => response.text());
   assert.match(home, /width="140" height="140"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.3.0');
+  assert.equal((await get('/api/health').then(response => response.json())).version, '1.4.0');
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
@@ -884,7 +884,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   await post('v1-open', `OPEN ${token}`, other, 'recipient');
   await until(() => Boolean(text(4)));
   assert.match(text(4), /Which dog/);
-  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg?v=1.3.0');
+  assert.equal(fixture.writes()[3].body.message.parts[0].url, 'https://example.test/img/arrived.jpg?v=1.4.0');
   await post('v1-answer', 'Bori', other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('was unwrapped at')));
   await until(() => store.publicTurns(5, true, true).some(turn => turn.input === '[answer]'));
@@ -902,7 +902,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(used, /on 14 Dec 2026. Wrap one back: text START to Postern./);
   assert.match(used, /body=START">Text START/);
   assert.doesNotMatch(used, /Hidden 8271|Which dog|Bori/);
-  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg\?v=1.3.0"/);
+  for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg\?v=1.4.0"/);
   await post('v1-used', `OPEN ${token}`, other, 'recipient');
   await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
@@ -1066,7 +1066,7 @@ test('browser panes open a shared web drop with separate sessions and four phone
   assert.match(home, /Photos work by iMessage only\./);
   assert.match(home, /Last five phone turns \(redacted\)/);
   assert.doesNotMatch(home, /vault/i);
-  assert.match(home, /data-role="sender"[\s\S]*placeholder="Message"[\s\S]*data-role="friend"[\s\S]*placeholder="OPEN code"/);
+  assert.match(home, /data-role="sender"[\s\S]*placeholder="Message"[\s\S]*data-role="friend"[\s\S]*placeholder="UNWRAP code"/);
   const web = async (text: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text, session })
   }).then(r => r.json());
@@ -1149,11 +1149,11 @@ for (const failure of ['none', 'upload', 'note', 'photo', 'closing'] as const) {
     if (failure === 'none') {
       await until(() => parts().length === 10);
       assert.deepEqual(parts().slice(4, 9), [
-        { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.3.0' },
+        { type: 'media', url: 'https://example.test/img/unwrapped.jpg?v=1.4.0' },
         { type: 'text', value: 'Here it is:\nHidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
         { type: 'text', value: 'Unwrapped once. Postern no longer keeps it.' },
-        { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.3.0' }
+        { type: 'media', url: 'https://example.test/img/opened.jpg?v=1.4.0' }
       ]);
       assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
@@ -1288,7 +1288,7 @@ for (const mode of ['accepted', 'no question', '2008', 'text failure', 'unknown'
       assert.ok(writes[0].path.endsWith('/chats'));
       assert.equal(writes[0].body.from, line);
       assert.deepEqual(writes[0].body.to, [other]);
-      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg?v=1.3.0' });
+      assert.deepEqual(parts[0], { type: 'media', url: 'https://example.test/img/arrived.jpg?v=1.4.0' });
       if (mode !== '2008') {
         assert.ok(writes[1].path.endsWith('/friend/messages'));
         assert.equal(parts[1].value, '민지 & "J" wrapped a gift for you 🎁 Reply OK to ' +
@@ -1341,7 +1341,7 @@ test('Postern home and claims serve WebP heroes, Fredoka and the scoped light la
   assert.equal(home.match(/<span class="n">\d<\/span>/g)?.length, 3);
   assert.match(home, /or add To: and their number/);
   assert.match(home, /Postern reads your messages with an AI model/);
-  assert.match(home, /<span id="version">1\.3\.0<\/span>/);
+  assert.match(home, /<span id="version">1\.4\.0<\/span>/);
   const css = await (await get('/page.css')).text();
   assert.doesNotMatch(css, /\.claim|#FBF5EC/i);
   assert.match(css, /--page: #FFFFFF/);

@@ -218,7 +218,7 @@ export function posternPage(line: string, stats: CountsToday, version: string, r
 function dropCta(line: string, code?: string, claim?: 'live' | number) {
   const live = claim === 'live';
   const opened = typeof claim === 'number';
-  const uri = `sms:${line}?&body=${live ? `%F0%9F%8E%81%20Unwrap%20${code}` : code && !opened ? `OPEN%20${code}` : 'START'}`;
+  const uri = `sms:${line}?&body=${live ? `%F0%9F%8E%81%20Unwrap%20${code}` : code && !opened ? `UNWRAP%20${code}` : 'START'}`;
   const qr = qrcode(0, 'M');
   qr.addData(uri);
   qr.make();
@@ -229,8 +229,8 @@ function dropCta(line: string, code?: string, claim?: 'live' | number) {
       if (qr.isDark(row, col)) modules += `M${col + 4},${row + 4}h1v1h-1z`;
     }
   }
-  const label = code && !opened ? 'Scan to text OPEN to Postern' : 'Scan to text START to Postern';
-  const button = `<a class="start" href="${escape(uri)}">${live ? '🎁 Unwrap' : opened ? 'Text START' : code ? 'Text to open' : escape(copy.web.start)}</a>` +
+  const label = code && !opened ? 'Scan to text UNWRAP to Postern' : 'Scan to text START to Postern';
+  const button = `<a class="start" href="${escape(uri)}">${live ? '🎁 Unwrap' : opened ? 'Text START' : code ? 'Text to unwrap' : escape(copy.web.start)}</a>` +
     (live ? '<p class="fallback">Messages opens with a short text ready. Hit send, and Postern asks you one question.</p>' : '');
   return `<div class="drop-cta">
     ${code ? button : `${button}<p class="fallback">No iPhone here? <a href="#tester">Try it in the browser</a></p>`}
@@ -312,7 +312,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
       <p class="muted">Wrap a gift in the You box, then unwrap it in the Your friend box. Browser gifts never reach a phone.</p>
       <div class="pair">
         ${pane('sender', 'You', 'Send START.', 'Message')}
-        ${pane('friend', 'Your friend', 'Send OPEN and the code, or OPEN SAMPLE.', 'OPEN code')}
+        ${pane('friend', 'Your friend', 'Send UNWRAP and the code, or UNWRAP SAMPLE.', 'UNWRAP code')}
       </div>
     </section>
     <footer><p><span id="version">${dropVersion}</span></p></footer>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0 · 2026-12-16 (event v2)
+From three v1 tester notes (@ashish, @2much2ba, @duc-34):
+- One word to unwrap. The wrap reply said UNWRAP while the browser friend box, the gift page button and three replies said OPEN. Every instruction now says UNWRAP; OPEN and 열기 still work.
+- Postern asks once which name the gift shows before wrapping (“Almost wrapped 🎁 What name should it show as From?”). A name signs it, NONE keeps it anonymous. A name counts only when the sender typed it in that message. Live probe on gpt-6-luna: 36/36 name turns across three runs (duel/v1.4.0). 144 tests.
+
 ## 1.3.2 · 2026-12-15
 - Optional wrong-answer line: the sender can say what the recipient gets after a wrong answer (stored with the gift, sent by code with the tries left; rejected when it contains the answer). Probe 16/16, 60 fixtures 50/52 and 51/52 exact (duel/v1.3.1). 142 tests.
 

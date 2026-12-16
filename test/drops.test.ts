@@ -347,7 +347,7 @@ test('drafts expire at thirty minutes and commands cancel them', t => {
   assert.deepEqual(send(setup), [prompt]);
   assert.match(send('Bori', alice, now + 1_799_999)[0], /answer: Bori/);
   const token = keep('Keep: Next. Ask: Where? Answer: Here / There');
-  assert.match(send('MINE')[0], new RegExp('OPEN ' + token));
+  assert.match(send('MINE')[0], new RegExp('UNWRAP ' + token));
 });
 
 test('normalized command answers are refused at setup', t => {
@@ -801,7 +801,7 @@ test('agent gets text and flags only, remembers four turns and validates older s
   await send('정답 Ｓtraße!', {}, korean);
   await send('', {}, korean, now, true);
   for (const text of ['메모', '변경', '문의']) await send(text, { note: '메모' }, korean);
-  const gift = await send('질문은 길 이름?', { action: 'wrap', question: '길 이름?', answers: ['STRASSE'] }, korean);
+  const gift = await send('질문은 길 이름?', { action: 'wrap', question: '길 이름?', answers: ['STRASSE'], anonymous: true }, korean);
   assert.match(gift.replies[0].text, /STRASSE/);
   assert.doesNotMatch(gift.replies[0].publicText, /STRASSE|길 이름/);
   assert.equal(inputs[1].photo_attached, true);
@@ -833,7 +833,7 @@ test('agent rejects invalid changes atomically and only accepts grounded answers
   }
   assert.match((await send('text 12', { to: '12' })).replies[0].text, /number looks off/);
   assert.equal(drops.counts().kept, 0);
-  const wrapped = await send('P.I.P!', { action: 'wrap', answers: ['pip'], open_after: '2026-12-16T07:00:00.000Z' });
+  const wrapped = await send('P.I.P!', { action: 'wrap', answers: ['pip'], open_after: '2026-12-16T07:00:00.000Z', anonymous: true });
   assert.match(wrapped.replies[0].text, /Pet.*answer: pip.*Opens after 16 Dec/);
   assert.deepEqual(inputs.at(-1)!.messages, ['Keep my note and ask Pet?']);
 });
@@ -910,7 +910,7 @@ test('sender can set a wrong-answer line; it never carries the answer', async t 
   assert.equal(drops.counts().kept, 0);
   assert.doesNotMatch(leak.replies[0].text, /Wrapped/);
   const gift = await send('Keep hi, ask Pet? Pip. If wrong say "Cold! Think fluffy"',
-    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'Cold! Think fluffy' });
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'Cold! Think fluffy', anonymous: true });
   assert.match(gift.replies[0].text, /If wrong: “Cold! Think fluffy”/);
   assert.doesNotMatch(gift.replies[0].publicText, /fluffy/);
   const open = (text: string) => { const e = event(text, bob, now); return drops.run(e, now).replies; };
@@ -919,4 +919,29 @@ test('sender can set a wrong-answer line; it never carries the answer', async t 
   assert.deepEqual(wrong.map(r => r.text), ['Cold! Think fluffy\n2 tries left.']);
   assert.deepEqual(wrong.map(r => r.publicText), ['[hint]\n2 tries left.']);
   assert.match(open('pip').map(r => r.text).join(' '), /hi/);
+});
+
+test('agent asks once for a From name before wrapping; a name or NONE wraps the draft unchanged', async t => {
+  const { send, drops, inputs } = agentFixture(t);
+  const asked = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
+  assert.match(asked.replies[0].text, /^Almost wrapped/);
+  assert.equal(drops.counts().kept, 0);
+  const named = await send('Mina', { action: 'other', reply: 'Hi Mina!' });
+  assert.equal(inputs.at(-1)!.draft.asked_from, true);
+  assert.match(named.replies[0].text, /^Wrapped as .*From: Mina\./);
+  assert.equal(drops.counts().kept, 1);
+  await send('Keep yo, ask Cat? Momo', { action: 'wrap', note: 'yo', question: 'Cat?', answers: ['Momo'] });
+  const hidden = await send('NONE', { action: 'other', reply: 'ok' });
+  assert.match(hidden.replies[0].text, /^Wrapped as .*From: anonymous\./);
+  await send('Keep a, ask Dog? Rex', { action: 'wrap', note: 'a', question: 'Dog?', answers: ['Rex'] });
+  const phrased = await send("it's from your favorite sister in the whole world", { action: 'wrap', from: 'your favorite sister' });
+  assert.match(phrased.replies[0].text, /From: your favorite sister\./);
+  assert.equal(drops.counts().kept, 3);
+});
+
+test('after the From question a name the sender did not type is ignored', async t => {
+  const { send } = agentFixture(t);
+  await send('Keep hi for Jay, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
+  const edited = await send('change the answer to Rex', { action: 'wrap', from: 'Jay', answers: ['Rex'] });
+  assert.match(edited.replies[0].text, /answer: Rex.*From: anonymous\./s);
 });
