@@ -1085,7 +1085,7 @@ test('browser panes open a shared web drop with separate sessions and four phone
   assert.equal(receipt.replies[0], '[[img:/img/opened.jpg]]');
   assert.match(receipt.replies[1], /was unwrapped at/);
   assert.deepEqual(await fetch(fixture.url + '/api/counts').then(r => r.json()),
-    { kept: 0, opened: 0, locked: 0, expired: 0 });
+    { kept: 0, opened: 0, locked: 0, expired: 0, returned: 0, wrappedBack: 0 });
   assert.equal(fixture.writes().length, 0);
 });
 
@@ -1148,17 +1148,18 @@ for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
       { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
     assert.deepEqual(fixture.calls.find(r => r.method === 'PUT')!.body, bytes);
     if (failure === 'none') {
-      await until(() => parts().length === 10);
-      assert.deepEqual(parts().slice(4, 9), [
+      await until(() => parts().length === 11);
+      assert.deepEqual(parts().slice(4, 10), [
         { type: 'media', url: `https://example.test/img/unwrapped.jpg?v=${appVersion}` },
         { type: 'text', value: 'Here it is:' },
         { type: 'text', value: 'Hidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
+        { type: 'text', value: 'Want to wrap one back? Text me what goes inside.' },
         { type: 'media', url: `https://example.test/img/opened.jpg?v=${appVersion}` }
       ]);
       const effects = fixture.calls.filter(r => r.path.endsWith('/messages')).map(r => r.body.message.effect);
       assert.deepEqual(effects.slice(5, 7), [{ type: 'screen', name: 'confetti' }, { type: 'bubble', name: 'invisible' }]);
-      assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
+      assert.ok(parts()[10].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
     } else {
       assert.ok(store.turns(5).some(turn => turn.outcome === 'failed'));

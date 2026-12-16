@@ -274,7 +274,8 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     return documentPage('A gift is waiting for you', clientCopy, header, meta, true);
   }
   const counts = {
-    kept: 'drops kept', opened: 'opened', locked: 'locked', expired: 'expired'
+    kept: 'gifts wrapped', opened: 'opened', locked: 'locked', expired: 'expired',
+    returned: 'senders who wrapped again', wrappedBack: 'recipients who wrapped one back'
   } as const;
   const pane = (role: 'sender' | 'friend', title: string, hint: string, placeholder: string) => `
     <div class="pane" data-role="${role}">
@@ -297,7 +298,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     </section>
     <section id="counts">
       <h2>Phone counts</h2>
-      <p class="counts">${Object.entries(counts).map(([key, label]) =>
+      <p class="counts">${Object.entries(counts).filter(([key]) => !['returned', 'wrappedBack'].includes(key) || stats[key as keyof typeof stats] > 0).map(([key, label]) =>
         `<span data-count="${key}">${stats[key as keyof typeof stats]}</span> ${label}`).join(labels.separator)}</p>
       <p class="muted" id="speed" hidden></p>
       <p class="muted">Browser practice isn't counted.</p>

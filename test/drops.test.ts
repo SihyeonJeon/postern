@@ -147,7 +147,7 @@ test('the fifth unknown code mutes for one hour; SAMPLE stays openable and VAULT
   }
   assert.match(send('OPEN VAULT')[0], /vault’s secret/);
   for (let i = 0; i < 8; i++) assert.match(send('unrelated')[0], /Try again/);
-  assert.deepEqual(drops.counts(), { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 8, vaultOpened: 0 });
+  assert.deepEqual(drops.counts(), { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 8, vaultOpened: 0, returned: 0, wrappedBack: 0 });
 });
 
 test('setup, pending answers and queued payloads survive reopen without plaintext on disk', t => {

@@ -27,7 +27,7 @@ const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTI
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard', '피아노', '키보드'];
-type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
+type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; wraps?: number; got?: boolean; back?: boolean; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
@@ -141,7 +141,7 @@ export class Drops {
   isStopped(owner: string) { return this.state(owner).stopped === true; }
 
   counts() {
-    const counts = { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 0, vaultOpened: 0 };
+    const counts = { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 0, vaultOpened: 0, returned: 0, wrappedBack: 0 };
     for (const row of this.db.prepare('SELECT key, count FROM drop_counts').all()) {
       counts[row.key as keyof typeof counts] = Number(row.count);
     }
@@ -153,8 +153,8 @@ export class Drops {
   }
 
   publicCounts() {
-    const { kept, opened, locked, expired } = this.counts();
-    return { kept, opened, locked, expired };
+    const { kept, opened, locked, expired, returned, wrappedBack } = this.counts();
+    return { kept, opened, locked, expired, returned, wrappedBack };
   }
 
   private count(key: keyof ReturnType<Drops['counts']>) {
@@ -434,7 +434,10 @@ export class Drops {
         } else if (setup.question) {
           state.pending = { code, id: drop.id };
           question(setup.question, (setup.maxTries ?? 3) - drop.tries, setup.from);
-        } else result.releaseId = this.release(copy, setup, result.replies, now, drop);
+        } else {
+          if (event.source === 'linq') state.got = true;
+          result.releaseId = this.release(copy, setup, result.replies, now, drop);
+        }
       }
       save();
     } else if (manage || (!hasAttachment && upper === 'MINE')) {
@@ -496,7 +499,10 @@ export class Drops {
           const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
           if (answer && setup.answer!.split('/').some(option => normalized(option) === answer)) {
             if (drop.source === 'web') delete state.pending;
-            result.releaseId = this.release(copy, setup, result.replies, now, drop);
+            {
+          if (event.source === 'linq') state.got = true;
+          result.releaseId = this.release(copy, setup, result.replies, now, drop);
+        }
           } else {
             const tries = drop.tries + 1;
             this.db.prepare('UPDATE drops SET tries = ? WHERE id = ?').run(tries, drop.id);
@@ -684,7 +690,13 @@ export class Drops {
           .run(code, id, owner, event.chat.id, event.source, this.crypto.seal(setup, id), expiry);
         savePhoto(setup, code);
         if (draft) clearDraft();
-        if (event.source === 'linq') this.count('kept');
+        if (event.source === 'linq') {
+          this.count('kept');
+          // Returning use: a sender's second gift, and the first gift from someone who unwrapped one here.
+          state.wraps = (state.wraps ?? 0) + 1;
+          if (state.wraps === 2) this.count('returned');
+          if (state.got && !state.back) { state.back = true; this.count('wrappedBack'); }
+        }
         if (event.source === 'linq') { state.last = { code, at: now }; save(); }
         const to = event.source === 'linq' ? setup.to : undefined;
         const known = to && this.db.prepare('SELECT 1 FROM drop_known WHERE hash = ?').get(this.handleHash(to));
@@ -766,11 +778,17 @@ export class Drops {
     if (setup.content && drop?.source === 'linq') {
       // On the phone the opening line arrives with confetti and the note in invisible ink, to be rubbed open.
       const reply: Reply = { text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) };
-      Object.defineProperty(reply, 'split', { enumerable: false, value: [
+      Object.defineProperty(reply, 'split', { enumerable: false, configurable: true, value: [
         { kind: 'text', text: copy['unwrapped-head'], screen: 'confetti' }, { kind: 'text', text: setup.content, invisible: true }] });
       replies.push(reply);
     } else if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
     if (setup.photo) replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto' } });
+    if (drop?.source === 'linq') {
+      // The last bubble of an unwrap on the phone invites a gift back. It rides on the last reply so records keep one entry per part.
+      const last = replies.at(-1)! as Reply & { split?: OutboundAction[] };
+      const parts = last.split ?? [last.action as OutboundAction ?? { kind: 'text', text: last.text }];
+      Object.defineProperty(last, 'split', { enumerable: false, configurable: true, value: [...parts, { kind: 'text', text: copy['wrap-back'] }] });
+    }
     return drop?.source === 'linq' ? drop.id : undefined;
   }
 }

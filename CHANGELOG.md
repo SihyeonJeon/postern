@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- After an unwrap on the phone, the last bubble invites a gift back: "Want to wrap one back? Text me what goes inside."
+- Two new phone counts: senders who wrapped a second gift, and recipients who wrapped one back. They count from this release on and appear on the home page and `/api/counts` once above zero.
+- The home page says "gifts wrapped" where it said "drops kept".
+
 ## 1.7.2
 
 - Page scripts, styles and gift images carry the release version in their address, so a release is not served from a four-hour cache.
