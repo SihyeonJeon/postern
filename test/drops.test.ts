@@ -696,7 +696,7 @@ test('phone language follows each participant, including the opening receipt and
   assert.match(send('열기 ' + token, bob, at)[1], /^Someone wrapped/);
   assert.equal(send('Busan', bob, at)[1], 'Here it is:\n오늘 저녁은 내가 살게.');
   assert.deepEqual(store.pending(1, at)[0].plan!.at(-1),
-    { kind: 'text', text: `${token} 선물이 12월 15일 오후 5:42에 열렸어요.` });
+    { kind: 'text', text: `${token} 선물이 12월 15일 오후 5:42에 열렸어요. 1번 만에 맞혔어요.` });
   const web = drops.run({ ...event('시작', korean, at), source: 'web' }, at);
   assert.equal(web.replies[0].text, greeting);
 });
@@ -776,7 +776,7 @@ test('Korean free text reaches one extraction call and labeled setup bypasses it
 });
 
 const proposal = { note: null, question: null, answers: null, from: null, anonymous: null, to: null,
-  open_after: null, wrong_reply: null, action: 'update', reply: 'Private follow-up' };
+  open_after: null, wrong_reply: null, tries: null, action: 'update', reply: 'Private follow-up' };
 
 function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
   const store = new MemoryStore();
@@ -986,4 +986,34 @@ test('model calls stop at the per-sender and daily caps and the labeled parser s
   const labeled = await say('Keep: hi Ask: Pet? Answer: Pip From: Al', alice);
   assert.match(labeled.replies[0].text, /^Wrapped as/);
   assert.equal(calls, 3);
+});
+
+test('sender sets the number of tries and hears how it went', async t => {
+  const notices: string[] = [];
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let response: unknown;
+  const drops = store.enableDrops({ ...config, agent: async () => response });
+  const say = async (text: string, who: string, patch?: object) => {
+    response = { ...proposal, ...patch };
+    const e = event(text, who, now);
+    return drops.run(e, now, await drops.prepare(e, now));
+  };
+  const one = await say('Keep hi, ask Pet? Pip, one chance only', alice,
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], tries: 1, anonymous: true });
+  assert.match(one.replies[0].text, /Tries: 1\. /);
+  const code = /Wrapped as (\w{4})/.exec(one.replies[0].text)![1];
+  assert.match((await say('UNWRAP ' + code, bob)).replies.at(-1)!.text, /You have 1 try\./);
+  const miss = await say('Rex', bob);
+  assert.match(miss.replies.at(-1)!.text, /^Locked/);
+  assert.match((await say('UNWRAP ' + code, bob)).replies[0].text, /^Locked/);
+  const five = await say('Keep yo, ask Cat? Momo, five tries', alice,
+    { action: 'wrap', note: 'yo', question: 'Cat?', answers: ['Momo'], tries: 5, anonymous: true });
+  const second = /Wrapped as (\w{4})/.exec(five.replies[0].text)![1];
+  await say('UNWRAP ' + second, carol);
+  assert.match((await say('Rex', carol)).replies[0].text, /^Not quite\. 4 tries left\.$/);
+  assert.match((await say('Pip', carol)).replies[0].text, /3 tries left/);
+  assert.match((await say('momo', carol)).replies.map(r => r.text).join('\n'), /Here it is:\nyo/);
+  assert.equal(await say('x', alice, { tries: 11, note: 'n' }).then(r => /Wrapped/.test(r.replies[0].text)), false);
+  void notices;
 });

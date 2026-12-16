@@ -180,6 +180,8 @@ export class Drops {
       action: { kind: 'attachment' as const, media: { url: `${this.config.url ?? ''}${path}?v=${dropVersion}` } } };
   }
 
+  private limit(drop: Drop) { return this.crypto.open<Gift>(drop.sealed, drop.id).maxTries ?? 3; }
+
   private opened(drop: Drop, now: number) {
     this.db.prepare('INSERT INTO unwrapped VALUES (?, ?)').run(drop.code, now);
     this.notice(drop, 'opened', now);
@@ -188,7 +190,10 @@ export class Drops {
   private notice(drop: Drop, kind: 'opened' | 'locked' | 'expired' | 'partial' | 'uncertain', now: number, item = '') {
     if (this.isStopped(drop.owner)) return;
     const copy = ownerCopy(drop);
-    const text = format(copy[`notice-${kind}`], { CODE: drop.code, stamp: stamp(copy, now), item });
+    const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
+    const key = kind === 'opened' && setup.question ? 'notice-opened-try' : `notice-${kind}` as const;
+    const text = format(copy[key], { CODE: drop.code, stamp: stamp(copy, now), item,
+      n: kind === 'opened' ? drop.tries + 1 : setup.maxTries ?? 3 });
     const reply = { text, publicText: text.replaceAll(drop.code, '[code]') };
     const image = kind === 'opened' ? this.image('opened') : undefined;
     if (drop.source === 'linq') {
@@ -291,7 +296,8 @@ export class Drops {
     const text = event.text.trim();
     const upper = text.toUpperCase();
     const copy = event.source === 'linq' ? catalog(handleKey(event.speaker.handle)) : en;
-    const wrong = (used: number) => used === 1 ? copy['wrong-2'] : copy['wrong-1'];
+    const wrong = (used: number, max = 3) => max === 3 ? used === 1 ? copy['wrong-2'] : copy['wrong-1']
+      : format(copy.wrong, { tries: triesLeft(copy, max - used), n: max - used });
     const hasAttachment = Boolean(event.attachments.length || event.nonTextParts);
     if (event.source !== 'linq' || !hasAttachment) photo = undefined;
     const result: Result = { replies: [] };
@@ -393,7 +399,7 @@ export class Drops {
           state.mutedUntil = now + hour;
           state.guesses = [];
         } else reply(copy.missing);
-      } else if (drop.tries >= 3) {
+      } else if (drop.tries >= this.limit(drop)) {
         reply(copy['already-locked']);
       } else {
         const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
@@ -401,7 +407,7 @@ export class Drops {
           codeReply(copy.waiting, code, { stamp: stamp(copy, setup.opens, setup.zone) });
         } else if (setup.question) {
           state.pending = { code, id: drop.id };
-          question(setup.question, 3 - drop.tries, setup.from);
+          question(setup.question, (setup.maxTries ?? 3) - drop.tries, setup.from);
         } else result.releaseId = this.release(copy, setup, result.replies, now, drop);
       }
       save();
@@ -423,7 +429,7 @@ export class Drops {
         const live = this.db.prepare('SELECT * FROM drops WHERE owner = ? AND expiry > ? AND releasing = 0 ORDER BY rowid').all(owner, now) as unknown as Drop[];
         const list = (redacted: boolean) => live.map(drop => {
           const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
-          const stateLabel = drop.tries >= 3 ? copy['mine-locked'] : (setup.opens ?? 0) > now ? copy['mine-waiting'] : copy['mine-ready'];
+          const stateLabel = drop.tries >= (setup.maxTries ?? 3) ? copy['mine-locked'] : (setup.opens ?? 0) > now ? copy['mine-waiting'] : copy['mine-ready'];
           return `${redacted ? '[code]' : drop.code} · ${stateLabel}${setup.question ? ` · ${redacted ? '[question]' : setup.question}` : ''}\n${this.forwardText(drop, redacted)}`;
         }).join('\n') || copy['mine-empty'];
         reply(list(false), list(true));
@@ -435,7 +441,7 @@ export class Drops {
       if (code !== 'SAMPLE' && code !== 'VAULT' && (!drop || drop.id !== id || drop.expiry <= now)) {
         delete state.pending;
         reply(copy.missing);
-      } else if (drop && drop.tries >= 3) {
+      } else if (drop && drop.tries >= this.limit(drop)) {
         reply(copy['already-locked']);
       } else if (code === 'SAMPLE' && state.pending.sampleTries === 3) {
         codeReply(copy['sample-locked'], code);
@@ -468,15 +474,16 @@ export class Drops {
           } else {
             const tries = drop.tries + 1;
             this.db.prepare('UPDATE drops SET tries = ? WHERE id = ?').run(tries, drop.id);
-            if (tries === 3) {
+            const max = setup.maxTries ?? 3;
+            if (tries >= max) {
               if (drop.source === 'linq') this.count('locked');
               this.notice(drop, 'locked', now);
               image('locked');
               codeReply(copy.locked, code);
             } else if (setup.wrongReply) {
-              const left = { tries: triesLeft(copy, 3 - tries), n: 3 - tries };
+              const left = { tries: triesLeft(copy, max - tries), n: max - tries };
               reply(format(copy['wrong-custom'], { ...left, text: setup.wrongReply }), format(copy['wrong-custom'], { ...left, text: '[hint]' }));
-            } else reply(wrong(tries));
+            } else reply(wrong(tries, max));
           }
         }
       }
@@ -623,7 +630,8 @@ export class Drops {
           }) : copy['wrapped-noquestion-sentence'],
           from: setup.from ? redacted ? '[name]' : setup.from : copy['from-anonymous'],
           inside: (setup.photo ? setup.content ? copy['inside-both'] : copy['inside-photo'] : '') +
-            (setup.wrongReply ? format(copy['wrapped-wrong'], { text: redacted ? '[hint]' : setup.wrongReply }) : ''),
+            (setup.wrongReply ? format(copy['wrapped-wrong'], { text: redacted ? '[hint]' : setup.wrongReply }) : '') +
+            (setup.question && setup.maxTries && setup.maxTries !== 3 ? format(copy['wrapped-tries'], { n: setup.maxTries }) : ''),
           schedule: setup.opens !== undefined ? format(copy['opens-after'], { stamp: stamp(copy, setup.opens, setup.zone) }) : '',
           stamp: stamp(copy, expiry), forward: line
         });
@@ -649,8 +657,9 @@ export class Drops {
 
   private answerOnly(pending: NonNullable<State['pending']>, copy: Catalog) {
     if (pending.code === 'VAULT') return copy['vault-answer'];
-    const used = pending.code === 'SAMPLE' ? pending.sampleTries : this.drop(pending.code)?.tries;
-    const left = Math.max(0, 3 - (used ?? 0));
+    const drop = pending.code === 'SAMPLE' ? undefined : this.drop(pending.code);
+    const used = pending.code === 'SAMPLE' ? pending.sampleTries : drop?.tries;
+    const left = Math.max(0, (drop ? this.limit(drop) : 3) - (used ?? 0));
     return format(copy['answer-only'], { tries: triesLeft(copy, left) });
   }
 

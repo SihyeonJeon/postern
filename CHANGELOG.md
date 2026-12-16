@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 · 2026-12-16
+Asked for by the operator before opening to outside users.
+- The sender can set how many tries the recipient gets, 1 to 10 ("one chance only", "기회는 한 번만"). Three stays the default. The wrap reply shows the number when it differs.
+- The sender hears how it went: "unwrapped … They got it on try 2" or "locked after 3 wrong answers, so it wasn't unwrapped".
+- gpt-6-luna filled tries correctly in 20/20 probe messages (duel/v1.4.0/probe-tries.log). 147 tests.
+
 ## 1.4.1 · 2026-12-16
 From the operator's phone run: after wrapping, "you send it" plus a number was refused, and the bare number that followed was wrapped as a new gift.
 - A phone number sent within 30 minutes of wrapping texts that gift to the number when it has texted Postern before; otherwise Postern says to forward the card. The wrap reply now says this.
