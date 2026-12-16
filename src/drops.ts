@@ -44,7 +44,9 @@ export class Drops {
   private crypto;
   private vault = createHash('sha256').update(randomBytes(16).toString('hex')).digest();
   private db: DatabaseSync;
-  private config: { key: string; line: string; url?: string; lineEnd?: number; agent?: SenderAgent; extract?: Extractor };
+  private config: { key: string; line: string; url?: string; lineEnd?: number; agent?: SenderAgent; extract?: Extractor; agentCaps?: { sender: number; all: number } };
+  // Model calls today, per sender and in total. Past a cap the labeled parser answers instead.
+  private agentCalls = { day: -1, all: 0, senders: new Map<string, number>() };
   private queueNotice: (notice: Notice, now: number) => void;
 
   constructor(db: DatabaseSync, config: Drops['config'], queueNotice: Drops['queueNotice']) {
@@ -262,8 +264,19 @@ export class Drops {
       const language = event.source === 'web'
         ? (/[\uac00-\ud7a3]/u.test([...draft?.messages ?? [], text].join(' ')) ? 'ko' : 'en')
         : catalog(handleKey(event.speaker.handle)) === en ? 'en' : 'ko';
-      const response = await askAgent(this.config.agent, agentInput(draft, language, now, text, photo));
-      if (response) return response;
+      const caps = this.config.agentCaps ?? { sender: 40, all: 3000 };
+      const day = Math.floor(now / 86_400_000);
+      if (this.agentCalls.day !== day) this.agentCalls = { day, all: 0, senders: new Map() };
+      const used = this.agentCalls.senders.get(owner) ?? 0;
+      if (used < caps.sender && this.agentCalls.all < caps.all) {
+        this.agentCalls.all++;
+        this.agentCalls.senders.set(owner, used + 1);
+        const response = await askAgent(this.config.agent, agentInput(draft, language, now, text, photo));
+        if (response) return response;
+      } else if (used === caps.sender || this.agentCalls.all === caps.all) {
+        console.error('Sender agent cap reached', JSON.stringify({ scope: used >= caps.sender ? 'sender' : 'all', day }));
+        this.agentCalls.senders.set(owner, used + 1);
+      }
     }
     if (answering || !text || (state.clarify && !/^keep\s*[:=]/i.test(text))) return;
     return prepareSetup(text, now, this.config.agent || directReply.test(text) ? undefined : this.config.extract);

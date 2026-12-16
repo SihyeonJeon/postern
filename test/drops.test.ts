@@ -968,3 +968,22 @@ test('a number sent after wrapping texts that gift to a known recipient and neve
   assert.equal(drops.counts().kept, 1);
   assert.doesNotMatch(again.replies[0].text, /Wrapped/);
 });
+
+test('model calls stop at the per-sender and daily caps and the labeled parser still wraps', async t => {
+  const store = new MemoryStore();
+  t.after(() => store.close());
+  let calls = 0;
+  const drops = store.enableDrops({ ...config, agentCaps: { sender: 2, all: 3 }, agent: async () => {
+    calls++;
+    return { ...proposal, action: 'other', reply: 'hi' };
+  } });
+  const say = async (text: string, who: string) => { const e = event(text, who, now); return drops.run(e, now, await drops.prepare(e, now)); };
+  for (let i = 0; i < 4; i++) await say('hello there', alice);
+  assert.equal(calls, 2);
+  await say('hello there', bob);
+  await say('hello there', carol);
+  assert.equal(calls, 3);
+  const labeled = await say('Keep: hi Ask: Pet? Answer: Pip From: Al', alice);
+  assert.match(labeled.replies[0].text, /^Wrapped as/);
+  assert.equal(calls, 3);
+});
