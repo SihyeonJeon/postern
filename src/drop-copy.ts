@@ -71,11 +71,17 @@ export const en = {
   'vault-wrong': 'Not it. Try again.',
   'vault-answer': 'Just the answer, please.',
   'web-card': 'In the Your friend box, send: UNWRAP {CODE}',
-  'web-forward': 'Open it as your friend in the Your friend box.'
+  'web-forward': 'Open it as your friend in the Your friend box.',
+  howto: 'Postern wraps a note or photo so only the person who knows the answer can open it 🎁\n1. Text me what goes inside.\n2. Give a question only they can answer, and its answer.\n3. Forward the card I send back.\nTry: Wrap “Dinner is on me” for Mina. Ask: our first trip? Answer: Jeju.',
+  'off-topic': 'I only wrap gifts 🎁 Text me what goes inside: a note, a photo, or both.',
+  'off-topic-last': "I only wrap gifts, so I'll stay quiet for an hour. Text START when you have something to wrap."
 };
 
 export type Catalog = typeof en;
 export const ko: Partial<Catalog> = {
+  howto: 'Postern은 메모나 사진을 포장해서, 답을 아는 사람만 열 수 있게 해요 🎁\n1. 안에 넣을 말이나 사진을 보내 주세요.\n2. 상대만 아는 질문과 답을 알려 주세요.\n3. 제가 보내는 카드를 상대에게 전달해 주세요.\n예: “저녁은 내가 살게”를 민아에게 포장해 줘. 질문: 우리 첫 여행지는? 답: 제주',
+  'off-topic': '저는 선물 포장만 해요 🎁 안에 넣을 말이나 사진을 보내 주세요.',
+  'off-topic-last': '저는 선물 포장만 해요. 한 시간 동안 답장을 쉴게요. 포장할 선물이 생기면 START를 보내 주세요.',
   'greeting': 'Postern이에요 🎁 누구에게 무엇을 포장할까요? 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.',
   'opens-after': '열리는 시각: {stamp}. ',
   'wrapped': '{CODE}로 포장했어요 🎁 {opening} 보낸 사람: {from}. {inside}{schedule}만료: {stamp}.\n{forward} 내 선물 목록은 MINE, 이 선물 삭제는 CANCEL {CODE}.',

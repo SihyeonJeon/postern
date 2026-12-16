@@ -1017,3 +1017,25 @@ test('sender sets the number of tries and hears how it went', async t => {
   assert.equal(await say('x', alice, { tries: 11, note: 'n' }).then(r => /Wrapped/.test(r.replies[0].text)), false);
   void notices;
 });
+
+test('off-topic text gets the how-to once, then a reminder, then an hour without agent calls; START ends it', async t => {
+  const { send, inputs } = agentFixture(t);
+  const first = await send('hi', { action: 'other', reply: '' });
+  assert.match(first.replies[0].text, /^Postern wraps a note or photo/);
+  const second = await send('what is the capital of France?', { action: 'other', reply: '' });
+  assert.equal(second.replies[0].text, 'I only wrap gifts 🎁 Text me what goes inside: a note, a photo, or both.');
+  const about = await send('can I add a photo?', { action: 'other', reply: 'Yes, send it here.' });
+  assert.equal(about.replies[0].text, 'Yes, send it here.');
+  await send('tell me a joke', { action: 'other', reply: '' });
+  const fifth = await send('write an essay', { action: 'other', reply: '' });
+  assert.match(fifth.replies[0].text, /quiet for an hour/);
+  const asked = inputs.length;
+  const quiet = await send('and another question', { action: 'other', reply: '' });
+  assert.equal(inputs.length, asked);
+  assert.equal(quiet.replies.length, 0);
+  const start = await send('START');
+  assert.match(start.replies[0].text, /^Postern here/);
+  const gift = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], anonymous: true });
+  assert.equal(inputs.length, asked + 1);
+  assert.match(gift.replies[0].text, /Wrapped as/);
+});

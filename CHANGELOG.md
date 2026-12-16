@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.3 · 2026-12-16
+Asked for by the operator: show a new sender how to use it, and stop the agent from answering unrelated questions.
+- Text that is not about a gift (a greeting, small talk, a general question) gets fixed copy: the three-step how-to the first time, a one-line reminder after that. The model no longer writes an answer to it.
+- Questions about how Postern works still get a short answer.
+- After five such texts in a row, Postern says it will stay quiet for an hour and makes no model call for that sender until then. START or a complete labeled gift ends the quiet hour.
+
 ## 1.6.2 · 2026-12-16
 Asked for by the operator: show a name and icon in Messages where the phone number was.
 - The Linq line has a contact card: name Postern, the mascot as photo.
