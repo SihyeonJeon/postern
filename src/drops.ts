@@ -7,11 +7,14 @@ import { agentInput, applyProposal, askAgent, commands } from './drop-agent.ts';
 import type { Draft, Proposal, SenderAgent } from './drop-agent.ts';
 import { handleKey } from './webhook.ts';
 import type { Event, OutboundAction } from './types.ts';
+import { readFileSync } from 'node:fs';
 
 import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
+// Cache key for page assets and gift images. The running version is appVersion.
 export const dropVersion = '1.6.0';
+export const appVersion: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = en.greeting;
@@ -24,7 +27,7 @@ const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTI
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard', '피아노', '키보드'];
-type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
+type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
@@ -116,6 +119,12 @@ export class Drops {
     if (!state.last || now - state.last.at > 30 * 60_000 || /[:：=]/.test(text) || Array.from(text).length > 60) return;
     const found = /\+?\d[\d ()-]{7,}\d/.exec(text);
     return found ? phone(found[0]) : undefined;
+  }
+
+  private afterMiss(state: State, text: string, now: number) {
+    return state.missed !== undefined && now - state.missed <= 10 * 60_000 && Boolean(text) &&
+      Array.from(text).length <= 60 && !/[:：\r\n]/.test(text) && !commands.has(normalized(text)) &&
+      !openCode.test(text.toUpperCase()) && !manageCode.test(text.toUpperCase());
   }
 
   private latest(handle: string, now: number) {
@@ -261,9 +270,16 @@ export class Drops {
           (answering && upper === 'NONE') || (!draft && event.source === 'linq' && this.laterNumber(state, text, now)) ||
           (event.source === 'linq' && directReply.test(text) && this.latest(event.speaker.handle, now))) return;
     }
+    // The text right after a code Postern did not find is taken as an answer to that gift, not as a new gift.
+    if (!photo && !draft && this.afterMiss(state, text, now)) return;
     if (this.config.agent) {
       const labeled = parseSetup(text, now);
-      if (labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
+      // "Wrap this note for Sam: “…”" keeps the quoted note only; an unquoted instruction goes to the agent.
+      const quoted = labeled && /^[^"“”]{0,80}[:：]\s*["“]([^"“”]{1,500})["”][.!]?$/su.exec(labeled.content);
+      if (labeled && quoted) labeled.content = quoted[1].trim();
+      const instruction = labeled && !quoted && /^(?:please\s+|can you\s+|could you\s+)?(?:wrap|send|gift)\b/i.test(labeled.content) &&
+        (state.quietUntil ?? 0) <= now;
+      if (!instruction && labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
           Array.from(labeled.content).length <= 500 && Array.from(labeled.question).length <= 200 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
@@ -401,7 +417,10 @@ export class Drops {
         if (state.guesses.length >= 5) {
           state.mutedUntil = now + hour;
           state.guesses = [];
-        } else reply(copy.missing);
+        } else {
+          state.missed = now;
+          reply(copy.missing);
+        }
       } else if (drop.tries >= this.limit(drop)) {
         reply(copy['already-locked']);
       } else {
@@ -492,6 +511,14 @@ export class Drops {
       }
       save();
     } else {
+      if (!hasAttachment && !draft && this.afterMiss(state, text, now)) {
+        delete state.missed;
+        save();
+        result.input = '[answer]';
+        reply(copy['missing-answer']);
+        return result;
+      }
+      if (state.missed !== undefined) { delete state.missed; save(); }
       const previous = draft?.setup;
       const answering = previous?.needsAnswer || (previous?.question && !previous.answer);
       result.input = photo ? '[photo]' : answering ? '[answer]' : '[kept text]';
@@ -628,6 +655,12 @@ export class Drops {
       } else if (!setup.content && !setup.photo) {
         saveDraft(setup);
         reply(copy['needs-content']);
+      } else if (this.config.agent && complete && !update && !setup.from && setup.anonymous === undefined && !previous?.askedFrom &&
+          (state.quietUntil ?? 0) <= now) {
+        // A gift finished by labels alone gets the same From question the agent path asks.
+        setup.askedFrom = true;
+        saveDraft(setup);
+        reply(copy['ask-from']);
       } else if (setup.photo && !setup.question && !none && !update) {
         saveDraft(setup);
         reply(swapped ? copy['photo-swapped'] : copy['photo-received']);

@@ -1,3 +1,4 @@
+import { appVersion } from '../src/drops.ts';
 import qrcode from 'qrcode-generator';
 import { dailyWord } from '../src/daily.ts';
 import { postern } from '../src/postern.ts';
@@ -870,12 +871,12 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.match(home, /width="140" height="140"/);
   assert.match(home, /aria-label="Scan to text START to Postern"/);
   assert.doesNotMatch(home, /guard a secret word/);
-  assert.equal((await get('/api/health').then(response => response.json())).version, '1.6.0');
+  assert.equal((await get('/api/health').then(response => response.json())).version, appVersion);
 
   const web = async (value: string, session?: string) => fetch(fixture.url + '/api/brain', {
     method: 'POST', body: JSON.stringify({ text: value, session })
   }).then(response => response.json());
-  assert.match((await web(`OPEN ${token}`)).replies[0], /^No drop/);
+  assert.match((await web(`OPEN ${token}`)).replies[0], /^No gift/);
   const sample = await web('OPEN SAMPLE');
   assert.match((await web('piano', sample.session)).replies[1], /Right, a piano/);
   assert.equal(tracked, 2);
@@ -904,7 +905,7 @@ test('drop webhook sends two bubbles and one release, masks private fields, and 
   assert.doesNotMatch(used, /Hidden 8271|Which dog|Bori/);
   for (const page of [unknown, landing, used]) assert.match(page, /property="og:image" content="[^"]*\/img\/arrived.jpg\?v=1.6.0"/);
   await post('v1-used', `OPEN ${token}`, other, 'recipient');
-  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No drop')));
+  await until(() => fixture.writes().some(call => JSON.stringify(call.body).includes('No gift')));
   assert.equal(fixture.writes().filter(call => JSON.stringify(call.body).includes('Hidden 8271')).length, 1);
   assert.equal(tracked, 5);
 });
@@ -1029,7 +1030,7 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
     assert.match(texts().at(-1)!, uncertain ? /may have been opened at .*; delivery wasn't confirmed\.$/ : /was unwrapped at/);
     assert.equal(drops.counts().opened, uncertain ? 0 : 1);
     await post('used', 'OPEN ' + token);
-    await until(() => texts().at(-1)?.startsWith('No drop'));
+    await until(() => texts().at(-1)?.startsWith('No gift'));
     assert.equal(attempts, scenario === 'HTTP 400' ? 2 : 1);
     assert.doesNotMatch(JSON.stringify(store.turns(20)), /Hidden 725|Pet\?|Rex/);
   });
@@ -1341,7 +1342,7 @@ test('Postern home and claims serve WebP heroes, Fredoka and the scoped light la
   assert.equal(home.match(/<span class="n">\d<\/span>/g)?.length, 3);
   assert.match(home, /or add To: and their number/);
   assert.match(home, /Postern reads your messages with an AI model/);
-  assert.match(home, /<span id="version">1\.6\.0<\/span>/);
+  assert.ok(home.includes(`<span id="version">${appVersion}</span>`));
   const css = await (await get('/page.css')).text();
   assert.doesNotMatch(css, /\.claim|#FBF5EC/i);
   assert.match(css, /--page: #FFFFFF/);

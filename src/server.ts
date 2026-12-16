@@ -1,4 +1,4 @@
-import { codePattern, dropVersion } from './drops.ts';
+import { appVersion, codePattern } from './drops.ts';
 import { publicExcerpt } from './privacy.ts';
 import { dailyNumber, dailyWord, summarizeDaily } from './daily.ts';
 import { copy } from './copy.ts';
@@ -134,7 +134,7 @@ export function createApp(settings: Settings) {
     if (request.method === 'GET' && await pageAsset(path, response)) return;
     if (request.method === 'GET' && path === '/api/health') {
       const turns = store.turns(500);
-      json(response, 200, { status: 'ok', version: drops ? dropVersion : version, day: dailyNumber(receivedAt), brainReady: Boolean(brain || drops), outboundEnabled: sendEnabled,
+      json(response, 200, { status: 'ok', version: drops ? appVersion : version, day: dailyNumber(receivedAt), brainReady: Boolean(brain || drops), outboundEnabled: sendEnabled,
         webhookReady: Boolean(key), timingMs: { ack: timing(turns, 'ackAt'), accepted: timing(turns, 'acceptedAt') } });
       return;
     }

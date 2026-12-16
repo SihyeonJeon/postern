@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+From three testers' notes on v3 (@xin-2, @duc-34, @skyman).
+
+- A gift finished in one labeled text now gets the From question before it wraps, the same as a gift built over several texts. `From:` in the text or NONE skips it.
+- "Wrap this note for Sam: “…”" keeps the quoted note only. An unquoted instruction with labels goes to the agent.
+- The text right after an unknown code is treated as an answer: Postern says no gift is open and asks for the code again. It no longer starts a new gift.
+- "No drop with that code" reads "No gift with that code".
+- `/api/health` and the page footer report the running version (they showed 1.6.0 since 1.6.0).
+
 ## 1.6.9 · 2026-12-16
 Asked for by the operator after seeing what else Linq offers.
 - On the phone, "Here it is:" arrives with the confetti screen effect and the note follows in invisible ink, so the recipient rubs it open. The browser tester is unchanged.

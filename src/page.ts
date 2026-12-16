@@ -1,5 +1,5 @@
 import qrcode from 'qrcode-generator';
-import { dropVersion } from './drops.ts';
+import { appVersion, dropVersion } from './drops.ts';
 import type { Drops } from './drops.ts';
 import type { CountsToday, PosternRecord } from './postern.ts';
 import type { DailySummary } from './daily.ts';
@@ -316,6 +316,6 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
         ${pane('friend', 'Your friend', 'Send UNWRAP and the code, or UNWRAP SAMPLE.', 'UNWRAP code')}
       </div>
     </section>
-    <footer><p><span id="version">${dropVersion}</span></p></footer>
+    <footer><p><span id="version">${appVersion}</span></p></footer>
   `, '', true);
 }

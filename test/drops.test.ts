@@ -52,7 +52,7 @@ test('START and one follow-up produce two bubbles, and a bare lowercase code bur
   assert.deepEqual(send(token.toLowerCase(), bob), [
     '[[img:/img/unwrapped.jpg]]', 'Here it is:\nThe gift is under the stairs'
   ]);
-  assert.match(send(`OPEN ${token}`, carol)[0], /^No drop/);
+  assert.match(send(`OPEN ${token}`, carol)[0], /^No gift/);
   assert.equal(drops.counts().opened, 1);
   assert.match((store.pending(20, now)[0].plan!.at(-1) as { text: string }).text, /was unwrapped at/);
 });
@@ -71,7 +71,7 @@ test('question, exact Unicode comparison, length checks, global lock and owner-o
   assert.deepEqual(send('x'.repeat(61), bob), ['Just the answer, please. 1 try left.']);
   assert.deepEqual(send('wrong again', bob), ['[[img:/img/locked.jpg]]', `Locked. Ask the person who sent it to text UNLOCK ${token}.`]);
   assert.match(send(`OPEN ${token}`, carol)[0], /^Locked/);
-  assert.match(send(`UNLOCK ${token}`, carol)[0], /^No drop/);
+  assert.match(send(`UNLOCK ${token}`, carol)[0], /^No gift/);
   assert.match(send(`UNLOCK ${token}`)[0], /unlocked/);
   assert.match(send(`OPEN ${token}`, carol)[1], /3 tries/);
   const opened = step('  ＳＴＲＡＳＳＥ！  ', carol);
@@ -94,7 +94,7 @@ test('time gate is zoned and uses no tries; expiry caps at the line end', t => {
   assert.match(send(`OPEN ${gated}`, carol, opens - 1)[0], /^That opens/);
   assert.match(send(`OPEN ${gated}`, carol, opens)[1], /3 tries/);
   assert.match(send('Keep: note; Open after: Dec 20 9am KST')[0], /latest I can open it.*18 Dec 2026, 23:59/);
-  assert.match(send(`OPEN ${gated}`, bob, opens + 86_400_000)[0], /^No drop/);
+  assert.match(send(`OPEN ${gated}`, bob, opens + 86_400_000)[0], /^No gift/);
   assert.equal(drops.counts().expired, 1);
   assert.ok(store.pending(20, opens + 86_400_000).some(job =>
     (job.plan!.at(-1) as { text: string }).text.endsWith('expired unopened and was deleted.')));
@@ -110,9 +110,9 @@ test('seven-day expiry, cancel, STOP, attachments, and sender clarification', t 
   assert.deepEqual(send('Ask: Which dog?'), [prompt]);
   send('START');
   const token = keep('Keep: secret note; Ask: Which dog? Answer: Bori');
-  assert.match(send(`CANCEL ${token}`, bob)[0], /^No drop/);
+  assert.match(send(`CANCEL ${token}`, bob)[0], /^No gift/);
   assert.match(send(`CANCEL ${token}`)[0], /was deleted/);
-  assert.match(send(`OPEN ${token}`, bob)[0], /^No drop/);
+  assert.match(send(`OPEN ${token}`, bob)[0], /^No gift/);
   const claimable = keep('another secret');
   const expires = keep('eventual deletion');
   assert.equal(drops.counts().kept, 3);
@@ -120,7 +120,7 @@ test('seven-day expiry, cancel, STOP, attachments, and sender clarification', t 
   assert.deepEqual(send('MINE'), []);
   assert.match(send(`OPEN ${claimable}`, bob)[1], /another secret/);
   assert.equal(store.pending(20, now).length, 0);
-  assert.match(send(`OPEN ${expires}`, bob, now + week)[0], /^No drop/);
+  assert.match(send(`OPEN ${expires}`, bob, now + week)[0], /^No gift/);
   assert.equal(drops.counts().expired, 1);
   assert.equal(store.pending(20, now + week).length, 0);
   assert.deepEqual(send('START', alice, now + week), [greeting]);
@@ -131,7 +131,7 @@ test('seven-day expiry, cancel, STOP, attachments, and sender clarification', t 
 test('the fifth unknown code mutes for one hour; SAMPLE stays openable and VAULT never locks', t => {
   const { store, send, drops } = fixture();
   t.after(() => store.close());
-  for (let i = 0; i < 4; i++) assert.match(send('OPEN AAAA', bob)[0], /^No drop/);
+  for (let i = 0; i < 4; i++) assert.match(send('OPEN AAAA', bob)[0], /^No gift/);
   assert.deepEqual(send('OPEN AAAA', bob), []);
   assert.deepEqual(send('START', bob, now + 3_599_999), []);
   assert.deepEqual(send('START', bob, now + 3_600_000), [greeting]);
@@ -173,7 +173,7 @@ test('setup, pending answers and queued payloads survive reopen without plaintex
   t.after(() => reopened.store.close());
   assert.equal(reopened.store.pending(1, now)[0].event.text, text);
   assert.match(reopened.send(answer, bob)[1], /unique hidden 982p/);
-  assert.match(reopened.send(`OPEN ${token}`, carol)[0], /^No drop/);
+  assert.match(reopened.send(`OPEN ${token}`, carol)[0], /^No gift/);
 });
 
 test('invalid extraction or provider failure with a cue withholds the invitation', async t => {
@@ -340,6 +340,8 @@ test('drafts expire at thirty minutes and commands cancel them', t => {
     assert.deepEqual(send(setup), [prompt]);
     send(command);
     if (command === 'STOP') send('START');
+    // The text right after an unknown code is treated as an answer once.
+    if (command === 'OPEN AAAA') assert.match(send('Rex')[0], /^No gift is open here/);
     assert.match(send('New note')[0], /for anyone with the card/);
   }
   assert.deepEqual(send(setup), [prompt]);
@@ -415,7 +417,7 @@ test('a reserved phone drop survives restart and settles an interrupted send onc
   assert.ok(result.releaseId);
   assert.equal(f.drops.counts().opened, 0);
   assert.equal(f.store.pending(10, now).length, 0);
-  assert.match(f.send('OPEN ' + token, carol)[0], /^No drop/);
+  assert.match(f.send('OPEN ' + token, carol)[0], /^No gift/);
   const job = { id: answer.eventId, event: answer, receivedAt: now, availableAt: now,
     cursor: 0, attempts: 0, dispatching: true, dropTurn: { releaseId: result.releaseId, replies: [result.replies[0].publicText] },
     plan: [{ kind: 'text' as const, text: result.replies[0].text }] };
@@ -431,7 +433,7 @@ test('a reserved phone drop survives restart and settles an interrupted send onc
   assert.equal(pending.length, 1);
   assert.match((pending[0].plan!.at(-1) as { text: string }).text, /delivery wasn't confirmed/);
   assert.equal(reopened.drops.counts().opened, 0);
-  assert.match(reopened.send('OPEN ' + token, carol)[0], /^No drop/);
+  assert.match(reopened.send('OPEN ' + token, carol)[0], /^No gift/);
 });
 
 test('encrypted drafts survive reopen and NONE removes only the question', t => {
@@ -843,8 +845,14 @@ test('sender controls, complete labels, pending direct gifts and recipient answe
   for (const cmd of ['', 'STOP', 'START', '시작', 'MINE', 'CANCEL AAAA', 'UNLOCK AAAA', '🎁 BBBB',
     'OPEN ABCD', 'UNWRAP ABCD', '열기 ABCD']) await send(cmd);
   await send('START', {}, bob);
-  const labeled = await send('My note. Ask: Pet? Answer: Pip');
+  // Labels finish the gift without the agent; Postern asks for a From name once, like the agent path.
+  assert.match((await send('My note. Ask: Pet? Answer: Pip')).replies[0].text, /^Almost wrapped/);
+  assert.equal(inputs.length, 0);
+  const labeled = await send('NONE');
   assert.match(labeled.replies[0].text, /answer: Pip/);
+  inputs.length = 0;
+  const quoted = await send('Wrap this note for Sam: "See you at six". Ask: Bike? Answer: Red From: Al');
+  assert.match(quoted.replies[0].text, /^Wrapped as/);
   assert.equal(inputs.length, 0);
   const wrapped = await send('Send “hi” to (202) 555-0102 from Bea. Pet? Pip', {
     action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], from: 'Bea', to: '(202) 555-0102'
