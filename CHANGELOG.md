@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.8 · 2026-12-16
+Asked for by the operator: a snowy Christmas background in every chat, new ones included; and the setup-message sentence removed.
+- With LINQ_CHAT_BACKGROUND set to an image address, Postern sets that photo as the chat background once per chat, after its first message there.
+- The home page no longer says Linq sends two setup messages. A number that first texted on Dec 16 got Postern's reply with no setup message before it.
+
 ## 1.6.7 · 2026-12-16
 From the phone record of a tester's fuzz text: a question of several hundred characters was accepted and sent whole to the recipient.
 - A question longer than 200 characters is not accepted; Postern asks for it again.

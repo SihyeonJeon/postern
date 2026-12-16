@@ -293,7 +293,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
         <li><span class="n">2</span>Forward the gift card Postern sends you, or add To: and their number if they have texted Postern before.</li>
         <li><span class="n">3</span>They tap it, send the prefilled text and answer. It unwraps once, then Postern deletes it.</li>
       </ol>
-      <p class="muted">First text to this number? Linq sends two setup messages before Postern replies. Postern reads your messages with an AI model to fill in the gift; the person who unwraps it only talks to code.</p>
+      <p class="muted">Postern reads your messages with an AI model to fill in the gift; the person who unwraps it only talks to code.</p>
     </section>
     <section id="counts">
       <h2>Phone counts</h2>

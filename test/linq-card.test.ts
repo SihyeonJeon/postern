@@ -23,3 +23,24 @@ test('the contact card is shared once a day per chat after an outbound message, 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(paths.filter(p => p === '/chats/a/share_contact_card').length, 2);
 });
+
+test('the chat background is set once per chat after an outbound message and remembered in its file', async t => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync('/tmp/postern-bg-'); t.after(() => rmSync(dir, { recursive: true }));
+  const calls: string[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => { calls.push(new URL(url).pathname.split('/v3')[1] + (String(init.body ?? '').includes('snow.jpg') ? ' snow' : '')); return new Response(null, { status: 202 }); }) as unknown as typeof fetch;
+  const first = new LinqClient('token', '+12025550100', fetcher, () => 0);
+  first.paint('https://example.test/snow.jpg', dir + '/bg.json');
+  await first.execute('a', { kind: 'text', text: 'hi' }, 'k1');
+  await first.execute('a', { kind: 'text', text: 'again' }, 'k2');
+  await first.execute('b', { kind: 'typing' }, 'k3');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.filter(c => c.includes('background')), ['/chats/a/background snow']);
+  assert.deepEqual(JSON.parse(readFileSync(dir + '/bg.json', 'utf8')), ['a']);
+  const second = new LinqClient('token', '+12025550100', fetcher, () => 0);
+  second.paint('https://example.test/snow.jpg', dir + '/bg.json');
+  await second.execute('a', { kind: 'text', text: 'after restart' }, 'k4');
+  await second.execute('b', { kind: 'text', text: 'new chat' }, 'k5');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.filter(c => c.includes('background')), ['/chats/a/background snow', '/chats/b/background snow']);
+});

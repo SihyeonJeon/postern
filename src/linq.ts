@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { Attachment, Media, OutboundAction } from './types.ts';
 import { handleKey } from './webhook.ts';
@@ -158,8 +159,24 @@ export class LinqClient {
   shareCard = false;
   private shared = new Map<string, number>();
 
+  private painted?: { url: string; file?: string; chats: Set<string> };
+  /** Sets this photo as the transcript background of each chat once, after the first message that goes out there. */
+  paint(url: string, file?: string) {
+    let chats: string[] = [];
+    try { if (file) chats = JSON.parse(readFileSync(file, 'utf8')); } catch { /* first run */ }
+    this.painted = { url, file, chats: new Set(chats) };
+  }
+
   async execute(chatId: string, action: OutboundAction, idempotencyKey: string): Promise<Receipt | void> {
     const receipt = await this.run(chatId, action, idempotencyKey);
+    const painted = this.painted;
+    if (painted && ['text', 'link', 'attachment'].includes(action.kind) && !painted.chats.has(chatId)) {
+      painted.chats.add(chatId);
+      const keep = () => { try { if (painted.file) writeFileSync(painted.file, JSON.stringify([...painted.chats]), { mode: 0o600 }); } catch { /* best effort */ } };
+      keep();
+      this.request('POST', `/chats/${encodeURIComponent(chatId)}/background`, { type: 'photo', image_url: painted.url })
+        .then(response => response.body?.cancel(), () => { painted.chats.delete(chatId); keep(); });
+    }
     const day = Math.floor(this.now() / 86_400_000);
     if (this.shareCard && ['text', 'link', 'attachment'].includes(action.kind) && this.shared.get(chatId) !== day) {
       this.shared.set(chatId, day);
