@@ -189,15 +189,20 @@ export function senderAgent(key: string | undefined, model: string): SenderAgent
       method: 'POST', redirect: 'error', signal,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model, store: false, reasoning: { effort: 'none' }, max_output_tokens: 700, instructions: senderSystem,
-        input: JSON.stringify(input),
+        model, store: false, reasoning: { effort: 'none' }, max_output_tokens: 700,
+        // The instructions are one cached prefix (over 1,024 tokens, kept 12 hours); only the sender data after it is new each call.
+        prompt_cache_options: { mode: 'explicit', ttl: '12h' },
+        input: [
+          { role: 'developer', content: [{ type: 'input_text', text: senderSystem, prompt_cache_breakpoint: { mode: 'explicit' } }] },
+          { role: 'user', content: JSON.stringify(input) }
+        ],
         text: { format: { type: 'json_schema', name: 'sender_turn', strict: true, schema } }
       })
     });
     if (!response.ok) throw new Error('Sender model request failed');
     const body = await response.json();
     const message = body.output?.find((item: { type: string }) => item.type === 'message');
-    if (body.status !== 'completed' || message?.content?.[0]?.type !== 'output_text') {
+    if (!['completed', 'incomplete'].includes(body.status) || message?.content?.[0]?.type !== 'output_text') {
       throw new Error('Sender model response missing');
     }
     const text: string = message.content[0].text;

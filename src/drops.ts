@@ -24,7 +24,7 @@ const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTI
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard', '피아노', '키보드'];
-type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; offTopic?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
+type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
@@ -267,7 +267,7 @@ export class Drops {
           Array.from(labeled.content).length <= 500 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;
-      // After five off-topic turns in a row the agent rests for an hour for this sender; START or a labeled gift ends it.
+      // While the day lock is on, no agent call is made for this sender. A complete labeled gift still wraps.
       if (!photo && ((state.quietUntil ?? 0) > now || Array.from(text).length > 1000)) return;
       const language = event.source === 'web'
         ? (/[\uac00-\ud7a3]/u.test([...draft?.messages ?? [], text].join(' ')) ? 'ko' : 'en')
@@ -363,12 +363,10 @@ export class Drops {
       delete state.stopped;
       delete state.pending;
       delete state.clarify;
-      delete state.offTopic;
-      delete state.quietUntil;
       save();
       if (!directCode && (state.mutedUntil ?? 0) <= now) {
         result.input = 'START';
-        reply(copy.greeting);
+        reply((state.quietUntil ?? 0) > now ? copy['off-topic-last'] : copy.greeting);
       }
       if (!directCode) return result;
     }
@@ -508,6 +506,23 @@ export class Drops {
       }
       const complete = prepared && 'content' in prepared && prepared.question && prepared.answer;
       if (!photo && !proposal && !complete && (state.quietUntil ?? 0) > now) return result;
+      // Noise is text the agent marked off-topic; it gets fixed copy, never a model answer. Five noise texts in a row, or ten
+      // texts in a row that move no gift forward, lock the agent for this sender for a day. Returns true when it replied.
+      const noise = (offtopic: boolean) => {
+        state.offTopic = (state.offTopic ?? 0) + (offtopic ? 1 : 0);
+        state.idle = (state.idle ?? 0) + 1;
+        const locked = state.offTopic >= 5 || state.idle >= 10;
+        if (locked) {
+          delete state.offTopic;
+          delete state.idle;
+          state.quietUntil = now + 24 * hour;
+          reply(copy['off-topic-last']);
+        } else if (offtopic) reply(state.told ? copy['off-topic'] : copy.howto);
+        if (offtopic) state.told = true;
+        save();
+        return locked || offtopic;
+      };
+      const progress = () => { if (state.offTopic || state.idle) { delete state.offTopic; delete state.idle; save(); } };
       const none = upper === 'NONE' && Boolean(previous || photo);
       if (proposal && !update) {
         reply(!previous?.content && !previous?.photo ? copy['needs-content'] :
@@ -521,34 +536,16 @@ export class Drops {
             previous.messages = update.gift.messages;
             this.db.prepare('UPDATE drop_drafts SET sealed = ? WHERE owner = ?').run(this.crypto.seal(previous, owner), owner);
           }
-          if (update.action === 'other') {
-            // Off-topic text gets fixed copy, never a model answer: the how-to once, then a one-line reminder, then an hour of quiet.
-            state.offTopic = (state.offTopic ?? 0) + 1;
-            if (state.offTopic >= 5) {
-              reply(copy['off-topic-last']);
-              delete state.offTopic;
-              state.quietUntil = now + hour;
-            } else if (update.reply.trim()) reply(update.reply, '[reply]');
-            else if (!state.told) reply(copy.howto);
-            else reply(copy['off-topic']);
-            state.told = true;
-            save();
-          } else if (update.reply.trim()) reply(update.reply, '[reply]');
+          if (update.action === 'other' && noise(update.offtopic)) return result;
+          if (update.action === 'other' && update.reply.trim()) reply(update.reply, '[reply]');
+          if (update.action === 'discard') progress();
+          else if (update.action !== 'other' && update.reply.trim()) reply(update.reply, '[reply]');
           return result;
         }
-        // A turn that leaves the draft as it was counts like off-topic text: five in a row end in the quiet hour.
         const core = (d?: typeof previous) => JSON.stringify({ ...d, content: d?.content ?? '', messages: undefined });
         if (update.action === 'update' && !photo && core(update.gift) === core(previous)) {
-          state.offTopic = (state.offTopic ?? 0) + 1;
-          if (state.offTopic >= 5) {
-            reply(copy['off-topic-last']);
-            delete state.offTopic;
-            state.quietUntil = now + hour;
-            save();
-            return result;
-          }
-          save();
-        } else if (state.offTopic) { delete state.offTopic; save(); }
+          if (noise(update.offtopic)) return result;
+        } else progress();
         setup = update.gift;
       } else if (prepared && 'content' in prepared && prepared.question && prepared.answer) {
         setup = { ...previous, ...prepared, content: prepared.content || previous?.content || '' };

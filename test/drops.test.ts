@@ -776,7 +776,7 @@ test('Korean free text reaches one extraction call and labeled setup bypasses it
 });
 
 const proposal = { note: null, question: null, answers: null, from: null, anonymous: null, to: null,
-  open_after: null, wrong_reply: null, tries: null, action: 'update', reply: 'Private follow-up' };
+  open_after: null, wrong_reply: null, tries: null, action: 'update', reply: 'Private follow-up', offtopic: false };
 
 function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
   const store = new MemoryStore();
@@ -1018,41 +1018,36 @@ test('sender sets the number of tries and hears how it went', async t => {
   void notices;
 });
 
-test('off-topic text gets the how-to once, then a reminder, then an hour without agent calls; START ends it', async t => {
+test('noise gets the how-to once, then a reminder; five in a row lock the agent for a day and START does not lift it', async t => {
   const { send, inputs } = agentFixture(t);
   const first = await send('hi', { action: 'other', reply: '' });
   assert.match(first.replies[0].text, /^Postern wraps a note or photo/);
-  const second = await send('what is the capital of France?', { action: 'other', reply: '' });
+  const second = await send('what is the capital of France?', { action: 'other', reply: '', offtopic: true });
   assert.equal(second.replies[0].text, 'I only wrap gifts 🎁 Text me what goes inside: a note, a photo, or both.');
   const about = await send('can I add a photo?', { action: 'other', reply: 'Yes, send it here.' });
   assert.equal(about.replies[0].text, 'Yes, send it here.');
-  await send('tell me a joke', { action: 'other', reply: '' });
-  const fifth = await send('write an essay', { action: 'other', reply: '' });
-  assert.match(fifth.replies[0].text, /quiet for an hour/);
+  await send('wrap hi', { action: 'update', note: 'hi', reply: 'What question should open it?' });
+  for (const text of ['lol', 'asdf', 'zzz', 'qwer']) {
+    assert.match((await send(text, { action: 'update', reply: 'What question?', offtopic: true })).replies[0].text, /^I only wrap gifts 🎁/);
+  }
+  const fifth = await send('haha', { action: 'update', reply: 'What question?', offtopic: true });
+  assert.match(fifth.replies[0].text, /until this time tomorrow/);
   const asked = inputs.length;
-  const quiet = await send('and another question', { action: 'other', reply: '' });
+  assert.equal((await send('and another')).replies.length, 0);
+  assert.match((await send('START')).replies[0].text, /until this time tomorrow/);
+  assert.equal((await send('hello', {}, alice, now + 23 * 3_600_000)).replies.length, 0);
   assert.equal(inputs.length, asked);
-  assert.equal(quiet.replies.length, 0);
-  const start = await send('START');
-  assert.match(start.replies[0].text, /^Postern here/);
-  const gift = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], anonymous: true });
-  assert.equal(inputs.length, asked + 1);
-  assert.match(gift.replies[0].text, /Wrapped as/);
+  const gift = await send('hi Ask: Pet? Answer: Pip');
+  assert.match(gift.replies.at(-1)!.text + gift.replies[0].text, /Wrapped as|From/);
+  await send('x'.repeat(1001), {}, bob);
+  assert.equal(inputs.length, asked);
+  const later = await send('wrap hi', { action: 'update', note: 'hi', reply: 'What question should open it?' }, alice, now + 25 * 3_600_000);
+  assert.equal(later.replies[0].text, 'What question should open it?');
 });
 
-test('five turns in a row that leave the draft unchanged end in the quiet hour; long text never reaches the agent', async t => {
-  const { send, inputs } = agentFixture(t);
+test('ten texts in a row that move no gift forward lock the agent even when none is marked noise', async t => {
+  const { send } = agentFixture(t);
   await send('wrap hi', { action: 'update', note: 'hi', reply: 'What question should open it?' });
-  for (let i = 0; i < 4; i++) {
-    const turn = await send('hmm ' + i, { action: 'update', reply: 'What question should open it?' });
-    assert.equal(turn.replies[0].text, 'What question should open it?');
-  }
-  const fifth = await send('hmm 4', { action: 'update', reply: 'What question should open it?' });
-  assert.match(fifth.replies[0].text, /quiet for an hour/);
-  const asked = inputs.length;
-  assert.equal((await send('still here')).replies.length, 0);
-  assert.equal(inputs.length, asked);
-  await send('START');
-  await send('x'.repeat(1001), { action: 'other', reply: '' });
-  assert.equal(inputs.length, asked);
+  for (let i = 0; i < 9; i++) assert.equal((await send('hmm ' + i, { action: 'update', reply: 'Take your time.' })).replies[0].text, 'Take your time.');
+  assert.match((await send('hmm 9', { action: 'update', reply: 'Take your time.' })).replies[0].text, /until this time tomorrow/);
 });
