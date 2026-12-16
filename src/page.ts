@@ -309,7 +309,8 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <section id="tester">
       <h2>Try it in the browser</h2>
       <p class="muted">Photos work by iMessage only.</p>
-      <p class="muted">Wrap a gift in the You box, then unwrap it in the Your friend box. Browser gifts never reach a phone.</p>
+      <p class="muted">Browser gifts never reach a phone, so there is no card to forward here.</p>
+      <p class="next" id="next-step" role="status" data-code="Step 2 of 2: type UNWRAP {CODE} in the Your friend box. On a phone you would forward the gift card." data-done="Unwrapped. That gift is deleted now. Wrap another in the You box.">Step 1 of 2: wrap a gift in the You box.</p>
       <div class="pair">
         ${pane('sender', 'You', 'Send START.', 'Message')}
         ${pane('friend', 'Your friend', 'Send UNWRAP and the code, or UNWRAP SAMPLE.', 'UNWRAP code')}

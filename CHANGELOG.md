@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 · 2026-12-16
+From @amanshah0844's note on v2: "Forward-card step is buried in step 2 copy. Add a sticky hint for browser-only testers."
+- The browser tester has a line that stays at the top of the screen and names the next move: wrap in the You box, then "type UNWRAP CODE in the Your friend box", then "Unwrapped".
+- After wrapping, the Your friend box is prefilled with UNWRAP and the new code.
+- The tester intro says a browser gift has no card to forward.
+
 ## 1.5.0 · 2026-12-16
 Asked for by the operator before opening to outside users.
 - The sender can set how many tries the recipient gets, 1 to 10 ("one chance only", "기회는 한 번만"). Three stays the default. The wrap reply shows the number when it differs.

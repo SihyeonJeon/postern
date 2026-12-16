@@ -11,7 +11,7 @@ import type { Event, OutboundAction } from './types.ts';
 import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
-export const dropVersion = '1.4.0';
+export const dropVersion = '1.6.0';
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const codePattern = '[A-Z0-9]{4}|SAMPLE|VAULT';
 export const greeting = en.greeting;

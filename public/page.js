@@ -101,6 +101,24 @@ function testerReply(reply) {
   return element;
 }
 
+// The browser has no card to forward, so the line above the boxes names the next move.
+function nextStep(form, text, replies) {
+  const line = document.querySelector('#next-step');
+  const role = form.closest('.pane')?.dataset?.role;
+  if (!line?.dataset || !role) return;
+  if (role === 'sender') {
+    const code = /\bUNWRAP ([A-Z0-9]{4})\b/.exec(replies.join('\n'))?.[1];
+    if (!code) return;
+    line.textContent = line.dataset.code.replace('{CODE}', code);
+    line.dataset.open = code;
+    const friend = document.querySelector('#tester [data-role="friend"] input');
+    if (friend && !friend.value) friend.value = `UNWRAP ${code}`;
+  } else if (line.dataset.open && replies.includes('[[img:/img/unwrapped.jpg]]')) {
+    line.textContent = line.dataset.done;
+    delete line.dataset.open;
+  }
+}
+
 function startForm(form) {
   const thread = form.parentElement.querySelector('.thread');
   const input = form.elements.text;
@@ -129,6 +147,7 @@ function startForm(form) {
       session = result.session;
       const replies = result.replies.length ? result.replies : [labels.noReply];
       pending.replaceWith(...replies.map(testerReply));
+      nextStep(form, text, replies);
     } catch {
       pending.replaceWith(node('div', 'msg them', labels.failed));
       if (!input.value) input.value = text;

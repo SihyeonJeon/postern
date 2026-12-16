@@ -207,6 +207,7 @@ body.postern { background: var(--page); }
 .postern input[type=text]:focus { border-color: var(--me); box-shadow: 0 0 0 3px rgba(10,132,255,.25); }
 .postern button { height: 44px; background: var(--red); }
 .postern footer { font-size: 14px; }
+.next { position: sticky; top: 0; z-index: 1; margin: 16px 0 0; padding: 12px 0; background: var(--page); border-bottom: 1px solid var(--rule); font-size: 17px; font-weight: 700; color: var(--ink); }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; margin-top: 24px; }
 .pane h3 { font-size: 17px; font-weight: 700; color: var(--muted); margin: 0 0 12px; }
 .msg-img { display: block; max-width: 240px; width: 100%; height: auto; border-radius: 18px; }
