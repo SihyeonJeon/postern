@@ -193,7 +193,8 @@ export class Drops {
     const setup = this.crypto.open<Gift>(drop.sealed, drop.id);
     const key = kind === 'opened' && setup.question ? 'notice-opened-try' : `notice-${kind}` as const;
     const text = format(copy[key], { CODE: drop.code, stamp: stamp(copy, now), item,
-      n: kind === 'opened' ? drop.tries + 1 : setup.maxTries ?? 3 });
+      n: kind === 'opened' ? drop.tries + 1 : setup.maxTries ?? 3,
+      wrongs: (setup.maxTries ?? 3) === 1 ? '1 wrong answer' : `${setup.maxTries ?? 3} wrong answers` });
     const reply = { text, publicText: text.replaceAll(drop.code, '[code]') };
     const image = kind === 'opened' ? this.image('opened') : undefined;
     if (drop.source === 'linq') {

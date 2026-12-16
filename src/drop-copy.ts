@@ -32,7 +32,7 @@ export const en = {
   'wrapped-tries': 'Tries: {n}. ',
   wrong: 'Not quite. {tries} left.',
   'notice-expired': '{CODE} expired unopened and was deleted.',
-  'notice-locked': "{CODE} locked after {n} wrong answers, so it wasn't unwrapped. Text UNLOCK {CODE} to allow {n} more.",
+  'notice-locked': "{CODE} locked after {wrongs}, so it wasn't unwrapped. Text UNLOCK {CODE} to allow {n} more.",
   'notice-partial': "{CODE} was partly delivered at {stamp}; the {item} didn't go through.",
   'notice-uncertain': "{CODE} may have been opened at {stamp}; delivery wasn't confirmed.",
   'photo-received': 'Got the photo. Now the question and answer, like: Ask: our first trip? Answer: Jeju. Or NONE for no question.',
