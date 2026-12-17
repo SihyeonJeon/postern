@@ -252,7 +252,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <p class="pitch">Wrap a surprise for someone you love.<br>They unwrap it by iMessage, once, if they know the answer.</p>`
     : claim === 'live' ? `${hero}
     <h1>A gift is waiting for you</h1>
-    <p class="pitch">${escape(from)} wrapped something for you with Postern.</p>`
+    <p class="pitch">${from === 'Postern' ? 'A Christmas gift from Postern. Answer one riddle to unwrap it.' : `${escape(from)} wrapped something for you with Postern.`}</p>`
     : typeof claim === 'number' ? `<img class="gift-hero" src="/img/unwrapped.webp" alt="An unwrapped gift" width="800" height="800">
     <h1>This gift was unwrapped</h1>
     <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
@@ -265,7 +265,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
   if (code) {
     const base = process.env.DUEL_PUBLIC_URL || '';
     const meta = `  <meta property="og:title" content="A gift is waiting for you">
-  <meta property="og:description" content="${escape(from)} left you something with Postern. Tap to unwrap it in iMessage.">
+  <meta property="og:description" content="${from === 'Postern' ? 'A Christmas gift from Postern. Answer one riddle to unwrap it in iMessage.' : `${escape(from)} left you something with Postern. Tap to unwrap it in iMessage.`}">
   <meta property="og:image" content="${escape(base)}/img/arrived.jpg?v=${dropVersion}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="800">

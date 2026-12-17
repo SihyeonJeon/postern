@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1
+
+- The page and link preview for /o/XMAS say what the gift is: a Christmas gift from Postern, opened by one riddle.
+
 ## 1.9.0
 
 - A Christmas gift anyone can open: text UNWRAP XMAS, or open /o/XMAS. It asks one riddle, gives a hint after a wrong answer, and never expires.
