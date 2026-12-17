@@ -17,6 +17,8 @@ export async function pageAsset(path: string, response: ServerResponse) {
     : path === '/page.js' ? 'text/javascript; charset=utf-8'
     : /^\/img\/(?:arrived|unwrapped|locked|opened|avatar|snow|xmas)\.jpg$/.test(path) ? 'image/jpeg'
     : /^\/img\/(?:arrived|unwrapped|locked|opened)\.webp$/.test(path) ? 'image/webp'
+    : path === '/video/reel.mp4' ? 'video/mp4'
+    : path === '/video/reel.jpg' ? 'image/jpeg'
     : /^\/fonts\/(?:Fredoka-SemiBold|JetBrainsMono-(?:Regular|Bold)|woff2-dynamic-subset\/PretendardVariable\.subset\.\d{1,3})\.woff2$/.test(path) ? 'font/woff2'
     : /^\/fonts\/LICENSE-(?:Fredoka|Pretendard|JetBrainsMono)\.txt$/.test(path) || path === '/CHANGELOG.md' ? 'text/plain; charset=utf-8'
     : null;
@@ -24,7 +26,22 @@ export async function pageAsset(path: string, response: ServerResponse) {
   try {
     const file = new URL(path === '/CHANGELOG.md' ? '../CHANGELOG.md' : `../public${path}`, import.meta.url);
     const data = await readFile(file);
-    response.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff' });
+    // Safari asks for video in byte ranges and will not play without them.
+    const range = type === 'video/mp4' ? /^bytes=(\d*)-(\d*)$/.exec(response.req.headers.range ?? '') : null;
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+      if (start > end || start >= data.length) {
+        response.writeHead(416, { 'content-range': `bytes */${data.length}` });
+        response.end();
+        return true;
+      }
+      response.writeHead(206, { 'content-type': type, 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes',
+        'content-range': `bytes ${start}-${end}/${data.length}`, 'content-length': end - start + 1 });
+      response.end(data.subarray(start, end + 1));
+      return true;
+    }
+    response.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', ...(type === 'video/mp4' ? { 'accept-ranges': 'bytes' } : {}) });
     response.end(data);
     return true;
   } catch (error) {
@@ -287,6 +304,12 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
       </form>
     </div>`;
   return documentPage('Postern', clientCopy, `${header}
+    <section id="reel">
+      <h2>Watch a gift get unwrapped</h2>
+      <video class="reel" controls playsinline preload="none" width="720" height="1280" poster="/video/reel.jpg?v=${dropVersion}">
+        <source src="/video/reel.mp4?v=${dropVersion}" type="video/mp4">
+      </video>
+    </section>
     <section>
       <h2>How it works</h2>
       <ol class="steps">

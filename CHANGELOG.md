@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+
+- The home page plays the 14-second reel of a gift being unwrapped.
+- The Christmas gift asks a new riddle, about this year's Christmas colour, with a new picture.
+
 ## 1.9.2
 
 - The Christmas gift opens after a third wrong answer too, and its note gives the answer.

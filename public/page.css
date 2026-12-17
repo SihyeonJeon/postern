@@ -217,3 +217,5 @@ body.postern { background: var(--page); }
   .postern h1 { font-size: 40px; }
   .postern [data-claim] h1 { font-size: 32px; }
 }
+
+.reel { display: block; width: 100%; max-width: 300px; height: auto; aspect-ratio: 9 / 16; margin: 12px auto 0; border-radius: 24px; background: #f8dfe8; }

@@ -31,7 +31,7 @@ const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard', '피아노'
 const builtIn = {
   SAMPLE: { question: 'sample-question', note: 'sample-note', answers: sampleAnswers },
   XMAS: { question: 'xmas-question', note: 'xmas-note', hint: 'xmas-hint', from: 'Postern', photo: 'xmas',
-    answers: ['wrap', 'rap', 'wrap music', 'rap music', 'wrapping', 'wrapping music', '울면'] }
+    answers: ['pink', 'pinkmas', 'hot pink', 'pastel pink', '핑크', '핑크색', '분홍', '분홍색', '핑크마스'] }
 } as const;
 const isBuiltIn = (code: string): code is keyof typeof builtIn => Object.hasOwn(builtIn, code);
 type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; wraps?: number; got?: boolean; back?: boolean; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };

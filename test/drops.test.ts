@@ -1073,15 +1073,15 @@ test('XMAS opens for anyone, again and again, with a hint on a wrong answer', t 
   t.after(() => store.close());
   for (const who of [alice, bob, alice]) {
     const arrival = send('UNWRAP XMAS', who);
-    assert.match(arrival[1], /^Postern wrapped a gift for you 🎁\nAnswer to unwrap it: “What kind of music do Santa's elves like best\?” You have 3 tries\.$/);
-    assert.equal(send('jazz', who)[0], 'Not quite. Think of what elves do to gifts all day.\n2 tries left.');
-    assert.deepEqual(send('Wrap', who), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nWrap music. Merry Christmas 🎄', '[[img:/img/xmas.jpg]]']);
+    assert.match(arrival[1], /^Postern wrapped a gift for you 🎁\nAnswer to unwrap it: “Which colour pushed red and green aside on Christmas feeds this year\?” You have 3 tries\.$/);
+    assert.equal(send('gold', who)[0], 'Not quite. Hint: it rhymes with “think”.\n2 tries left.');
+    assert.deepEqual(send('Pink', who), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
   }
   assert.equal(drops.counts().promoOpened, 3);
   assert.equal(drops.counts().opened, 0);
   assert.equal(drops.claim('XMAS', now + 400 * 86_400_000), 'live');
   send('xmas', bob);
   send('a', bob); send('b', bob);
-  assert.deepEqual(send('c', bob), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nWrap music. Merry Christmas 🎄', '[[img:/img/xmas.jpg]]']);
+  assert.deepEqual(send('c', bob), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
   assert.match(send('UNWRAP XMAS', bob)[1], /You have 3 tries/);
 });

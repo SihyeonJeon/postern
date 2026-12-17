@@ -99,7 +99,7 @@ function startTester() {
 function testerReply(reply) {
   const image = /^\[\[img:\/img\/(arrived|unwrapped|locked|opened|xmas)\.jpg\]\]$/.exec(reply);
   if (!image) return node('div', 'msg them', reply);
-  const alt = { arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift', locked: 'A locked gift', opened: 'An opened gift', xmas: 'Postern putting a star on a Christmas tree' };
+  const alt = { arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift', locked: 'A locked gift', opened: 'An opened gift', xmas: 'Postern putting a star on a pink Christmas tree' };
   const element = node('img', 'msg-img them');
   element.src = `/img/${image[1]}.jpg`;
   element.alt = alt[image[1]];
