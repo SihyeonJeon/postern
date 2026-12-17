@@ -38,7 +38,7 @@ type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTr
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
-type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' }; split?: OutboundAction[] };
+type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto'; fail?: string }; split?: OutboundAction[] };
 type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened' | 'xmas';
 type Notice = { owner: string; chat: string; id: string; plan: OutboundAction[] };
 export type Direct = {
@@ -73,6 +73,12 @@ export class Drops {
       CREATE INDEX IF NOT EXISTS unwrapped_time ON unwrapped(opened);
       CREATE TABLE IF NOT EXISTS drop_drafts (owner TEXT PRIMARY KEY, sealed TEXT NOT NULL, expiry INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS drop_photos (
+        id TEXT PRIMARY KEY, sealed TEXT NOT NULL,
+        draft TEXT UNIQUE REFERENCES drop_drafts(owner) ON DELETE CASCADE,
+        gift TEXT UNIQUE REFERENCES drops(code) ON DELETE CASCADE,
+        CHECK ((draft IS NULL) <> (gift IS NULL))
+      );
+      CREATE TABLE IF NOT EXISTS drop_extras (
         id TEXT PRIMARY KEY, sealed TEXT NOT NULL,
         draft TEXT UNIQUE REFERENCES drop_drafts(owner) ON DELETE CASCADE,
         gift TEXT UNIQUE REFERENCES drops(code) ON DELETE CASCADE,
@@ -195,6 +201,16 @@ export class Drops {
     if (!photo) return;
     const row = this.db.prepare('SELECT sealed FROM drop_photos WHERE gift = ? AND id = ?').get(drop.code, photo);
     if (row) return this.crypto.open<Photo>(String(row.sealed), 'photo:' + photo);
+  }
+
+  // The photo a sender set aside for a recipient who uses up every try.
+  failPhoto(code: string) {
+    const drop = this.db.prepare('SELECT id, sealed FROM drops WHERE code = ?').get(code);
+    if (!drop) return;
+    const { failPhoto } = this.crypto.open<Gift>(String(drop.sealed), String(drop.id));
+    if (!failPhoto) return;
+    const row = this.db.prepare('SELECT sealed FROM drop_extras WHERE gift = ? AND id = ?').get(code, failPhoto);
+    if (row) return this.crypto.open<Photo>(String(row.sealed), 'photo:' + failPhoto);
   }
 
   private image(name: Illustration) {
@@ -386,7 +402,11 @@ export class Drops {
       for (const row of inbox) result.replies.push(this.crypto.open<Reply>(String(row.sealed), owner));
       if (inbox.length) this.db.prepare('DELETE FROM drop_inbox WHERE owner = ?').run(owner);
     }
-    const directCode = event.source === 'linq' && !hasAttachment && directReply.test(text)
+    // While a question waits and its answer is a word such as yes or OK, that word answers it and does not ask for another gift's question.
+    const waiting = state.pending && directReply.test(text) ? this.drop(state.pending.code) : undefined;
+    const answersPending = Boolean(waiting && waiting.id === state.pending!.id &&
+      this.crypto.open<Gift>(waiting.sealed, waiting.id).answer?.split('/').some(option => normalized(option) === normalized(text)));
+    const directCode = event.source === 'linq' && !hasAttachment && !answersPending && directReply.test(text)
       ? this.latest(event.speaker.handle, now) : undefined;
     if (/^(?:🎁\s*)?(?:START|시작)$/u.test(upper) && !hasAttachment) {
       if (draft) clearDraft();
@@ -542,7 +562,10 @@ export class Drops {
             if (tries >= max) {
               if (drop.source === 'linq') this.count('locked');
               this.notice(drop, 'locked', now);
-              image('locked');
+              // What the sender set for failure goes out in place of the lock picture.
+              if (setup.failText) reply(setup.failText, '[fail text]');
+              if (setup.failPhoto && drop.source === 'linq') result.replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto', fail: code } });
+              if (!setup.failText && !setup.failPhoto) image('locked');
               codeReply(copy.locked, code);
             } else if (setup.wrongReply) {
               const left = { tries: triesLeft(copy, max - tries), n: max - tries };
@@ -643,18 +666,20 @@ export class Drops {
       }
       if (setup?.from) result.input += ' From: [name]';
       if (setup?.to) result.input += ' To: [phone]';
-      const swapped = Boolean(photo && previous?.photo);
-      if (setup && photo) setup.photo = randomBytes(16).toString('hex');
+      const forFail = Boolean(photo && update && typeof update === 'object' && update.failPhoto);
+      const swapped = Boolean(photo && !forFail && previous?.photo);
+      if (setup && photo) setup[forFail ? 'failPhoto' : 'photo'] = randomBytes(16).toString('hex');
       // Keep large ciphertext out of list, sweep and answer queries. The only
       // copy follows the draft into the gift and cascades on either deletion.
       const savePhoto = (value: Gift, code?: string) => {
-        if (!value.photo) return;
-        if (photo) {
-          this.db.prepare('INSERT OR REPLACE INTO drop_photos (id, sealed, draft, gift) VALUES (?, ?, ?, ?)')
-            .run(value.photo, this.crypto.seal(photo, 'photo:' + value.photo), code ? null : owner, code ?? null);
-        } else if (code) {
-          this.db.prepare('UPDATE drop_photos SET draft = NULL, gift = ? WHERE id = ? AND draft = ?')
-            .run(code, value.photo, owner);
+        for (const [table, id, fresh] of [['drop_photos', value.photo, photo && !forFail], ['drop_extras', value.failPhoto, forFail]] as const) {
+          if (!id) continue;
+          if (fresh && photo) {
+            this.db.prepare(`INSERT OR REPLACE INTO ${table} (id, sealed, draft, gift) VALUES (?, ?, ?, ?)`)
+              .run(id, this.crypto.seal(photo, 'photo:' + id), code ? null : owner, code ?? null);
+          } else if (code) {
+            this.db.prepare(`UPDATE ${table} SET draft = NULL, gift = ? WHERE id = ? AND draft = ?`).run(code, id, owner);
+          }
         }
       };
       const saveDraft = (value: Gift) => {
@@ -687,8 +712,7 @@ export class Drops {
       } else if (expiry <= now) reply(copy['ended']);
       else if (update?.action === 'update') {
         saveDraft(setup);
-        if (update.askFrom) reply(copy['ask-from']);
-        else reply(update.reply, '[reply]');
+        reply(update.reply, '[reply]');
       } else if (setup.needsAnswer || (setup.question && (!setup.answer || invalid))) {
         delete setup.answer;
         saveDraft(setup);
@@ -697,12 +721,6 @@ export class Drops {
       } else if (!setup.content && !setup.photo) {
         saveDraft(setup);
         reply(copy['needs-content']);
-      } else if (this.config.agent && complete && !update && !setup.from && setup.anonymous === undefined && !previous?.askedFrom &&
-          (state.quietUntil ?? 0) <= now) {
-        // A gift finished by labels alone gets the same From question the agent path asks.
-        setup.askedFrom = true;
-        saveDraft(setup);
-        reply(copy['ask-from']);
       } else if (setup.photo && !setup.question && !none && !update) {
         saveDraft(setup);
         reply(swapped ? copy['photo-swapped'] : copy['photo-received']);
@@ -740,9 +758,11 @@ export class Drops {
             question: redacted ? '[question]' : setup.question,
             answers: redacted ? '[answer]' : options!.join(copy['answer-join'])
           }) : copy['wrapped-noquestion-sentence'],
-          from: setup.from ? redacted ? '[name]' : setup.from : copy['from-anonymous'],
+          from: setup.from ? format(copy['wrapped-from'], { from: redacted ? '[name]' : setup.from }) : '',
           inside: (setup.photo ? setup.content ? copy['inside-both'] : copy['inside-photo'] : '') +
             (setup.wrongReply ? format(copy['wrapped-wrong'], { text: redacted ? '[hint]' : setup.wrongReply }) : '') +
+            (setup.failText ? format(copy['wrapped-fail-text'], { text: redacted ? '[fail text]' : setup.failText }) : '') +
+            (setup.failPhoto ? copy['wrapped-fail-photo'] : '') +
             (setup.question && setup.maxTries && setup.maxTries !== 3 ? format(copy['wrapped-tries'], { n: setup.maxTries }) : ''),
           schedule: setup.opens !== undefined ? format(copy['opens-after'], { stamp: stamp(copy, setup.opens, setup.zone) }) : '',
           stamp: stamp(copy, expiry), forward: line

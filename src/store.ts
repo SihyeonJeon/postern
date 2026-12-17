@@ -23,7 +23,7 @@ export type Job = {
   ackAt?: number;
   acceptedAt?: number;
   purchaseReceiptWritten?: true;
-  plan?: (OutboundAction | { kind: 'dropPhoto' })[];
+  plan?: (OutboundAction | { kind: 'dropPhoto'; fail?: string })[];
   records?: DuelRecord[];
   duelStateId?: string;
   nextState?: ChatState;

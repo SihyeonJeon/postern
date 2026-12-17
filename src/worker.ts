@@ -333,8 +333,9 @@ export class Worker {
         // A failed upload cannot deliver content to the recipient.
         const photoIndex = job.plan.findIndex(step => step.kind === 'dropPhoto');
         if (photoIndex !== -1) {
+          const step = job.plan[photoIndex] as { kind: 'dropPhoto'; fail?: string };
           const id = job.dropTurn?.releaseId;
-          const photo = id && this.store.drops?.releasePhoto(id);
+          const photo = step.fail ? this.store.drops?.failPhoto(step.fail) : id && this.store.drops?.releasePhoto(id);
           if (!photo) throw new Error('Photo unavailable');
           const extension = photo.type.slice('image/'.length);
           const attachmentId = await client.upload('photo.' + extension, photo.type, Buffer.from(photo.data, 'base64'));

@@ -1362,7 +1362,7 @@ test('phone agent follow-ups stay private in /api/turns and web drafts follow Ha
   const seen: string[] = [];
   store.enableDrops({ key: 'test', line, agent: async input => {
     seen.push(input.language);
-    return { note: input.text, question: null, answers: null, from: null, anonymous: null, to: null,
+    return { note: input.text, question: null, answers: null, to: null, fail_text: null, photo_is: null,
       open_after: null, wrong_reply: null, tries: null, action: 'update', offtopic: false, reply: 'Private reply about ' + input.text };
   } });
   const fixture = await app(t, { store, override: call => call.path.endsWith('/messages')

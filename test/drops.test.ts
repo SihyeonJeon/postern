@@ -214,7 +214,7 @@ test('free-form alternatives use the original time gate and normalized answers',
   };
   const note = 'Ticket 77. Which street? Straße/Main';
   const kept = await send(note + ' Open after: Dec 18 9am KST');
-  assert.match(kept, /STRASSE or Main\)\. From: anonymous\. Opens after/);
+  assert.match(kept, /STRASSE or Main\)\. Opens after/);
   const open = 'OPEN ' + code(kept);
   assert.match(await send(open, bob), /That opens/);
   const at = Date.UTC(2026, 11, 18);
@@ -260,12 +260,12 @@ test('question, time, standing drops and sender notices have a single sentence e
     return replies[0];
   };
   const plain = ask('Keep: Note. Ask: Who? Answer: Bob');
-  assert.match(plain, /“Who\?” \(answer: Bob\)\. From: anonymous\. Expires/);
+  assert.match(plain, /“Who\?” \(answer: Bob\)\. Expires/);
   ask('OPEN SAMPLE', carol);
   ask('piano', carol);
   ask('OPEN VAULT', carol);
   const timed = ask('Keep: Note. Ask: Who? Answer: Bob Open after: Dec 18 9am KST');
-  assert.match(timed, /“Who\?” \(answer: Bob\)\. From: anonymous\. Opens after/);
+  assert.match(timed, /“Who\?” \(answer: Bob\)\. Opens after/);
   const token = code(timed);
   ask('OPEN ' + token, bob);
   const at = Date.UTC(2026, 11, 18);
@@ -481,7 +481,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
   const kept = send('Ask: where did we first meet? Answer: Busan / Pusan', alice, at);
   const token = code(kept[0]);
   assert.deepEqual(kept, [
-    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). From: anonymous. Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them, or send me their number. MINE lists your gifts.`,
+    `Wrapped as ${token} 🎁 Opens once for “where did we first meet?” (answer: Busan or Pusan). Inside: a note and a photo. Expires 21 Dec 2026, 00:02 UTC.\nForward the card below to them, or send me their number. MINE lists your gifts.`,
     'https://example.test/o/' + token
   ]);
   assert.deepEqual(send('   🎁 Unwrap ' + token.toLowerCase() + '  ', bob, at), [
@@ -504,17 +504,17 @@ test('text then photo within three minutes, missing answer and photo-only NONE',
     drops.run(event(text, alice, at, { attachments: true }), at, undefined, firstPhoto).replies.map(r => r.text);
   assert.deepEqual(send('Ask: our first trip? Answer: Jeju'), ['What goes inside? Send a note or a photo.']);
   const kept = photo(now + 179_999);
-  assert.match(kept[0], /answer: Jeju\)\. From: anonymous\. Inside: a photo\./);
+  assert.match(kept[0], /answer: Jeju\)\. Inside: a photo\./);
   assert.match(send('unwrap ' + code(kept[0]), bob, now + 179_999)[1], /our first trip/);
   assert.deepEqual(send('jeju', bob, now + 179_999), [
     '[[img:/img/unwrapped.jpg]]', '[photo]'
   ]);
   assert.deepEqual(send('Keep: Text first. Ask: Pet?'), [prompt]);
   assert.deepEqual(photo(now + 1000), [prompt]);
-  assert.match(send('Rex', alice, now + 2000)[0], /answer: Rex\)\. From: anonymous\. Inside: a note and a photo/);
+  assert.match(send('Rex', alice, now + 2000)[0], /answer: Rex\)\. Inside: a note and a photo/);
   photo(now);
   const plain = send('NONE')[0];
-  assert.match(plain, /for anyone with the card\. From: anonymous\. Inside: a photo\./);
+  assert.match(plain, /for anyone with the card\. Inside: a photo\./);
   assert.equal(send('🎁 ' + code(plain), bob)[1], '[photo]');
   assert.deepEqual(photo(now, 'Ask: Pet?'), [prompt]);
   assert.match(send('Rex')[0], /Inside: a photo/);
@@ -565,7 +565,7 @@ test('sender labels support Unicode, anonymous defaults, draft completion and nu
   const { store, step, send, drops } = fixture();
   t.after(() => store.close());
   const name = '봄'.repeat(40);
-  assert.match(send('Keep: Just a note')[0], /From: anonymous\./);
+  assert.match(send('Keep: Just a note')[0], /^Wrapped as \w{4} 🎁 Opens once, for anyone with the card\. Expires/);
   assert.match(send('Keep: Secret From: ' + name + '봄')[0], /send the whole drop/);
   send('START');
   const phoneError = 'That number looks off. Send it like To: +82 10 1234 5678, or leave To: out.';
@@ -600,7 +600,7 @@ test('free-form attribution is verbatim, preserves challenges and cannot set a d
     ['from Minji Ask: Pet? Answer: Rex', 'Minji'], ['from another person', 'anonymous']]) {
     const input = event('The gift is this photo. ' + tail, alice, now);
     const result = drops.run(input, now, await drops.prepare(input, now));
-    assert.ok(result.replies[0].text.includes(' From: ' + name + '.'));
+    assert.ok(name === 'anonymous' ? !result.replies[0].text.includes('From:') : result.replies[0].text.includes(' From: ' + name + '.'));
     assert.equal(result.direct, undefined);
     assert.doesNotMatch(result.replies[0].publicText, /Minji|admirer/);
     const opened = drops.run(event('OPEN ' + code(result.replies[0].text), bob, now), now);
@@ -693,7 +693,7 @@ test('phone language follows each participant, including the opening receipt and
     'Postern이에요 🎁 누구에게 무엇을 포장할까요? 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.');
   const gift = step('오늘 저녁은 내가 살게. 질 문 ： 우리 처음 만난 곳? 정 답： 부산 / Busan', korean, at);
   const token = gift.replies[0].text.slice(0, 4);
-  assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 보낸 사람: 익명. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달하거나 상대 번호를 보내 주세요. 내 선물 목록은 MINE.`);
+  assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달하거나 상대 번호를 보내 주세요. 내 선물 목록은 MINE.`);
   assert.doesNotMatch(gift.replies[0].publicText, /부산|Busan|처음|저녁/);
   assert.match(send('열기 ' + token, bob, at)[1], /^Someone wrapped/);
   assert.equal(send('Busan', bob, at)[1], 'Here it is:\n오늘 저녁은 내가 살게.');
@@ -750,10 +750,10 @@ test('anonymous Korean invitation, and Korean sender to an English phone', t => 
   assert.match(direct.success.text, /상대에게 바로 보냈어요\. 아래 카드로도 열 수 있어요\./);
 });
 
-test('both languages refuse direct reply words as answers, including alternatives', t => {
+test('both languages refuse command words as answers, including alternatives', t => {
   const { store, send, drops } = fixture();
   t.after(() => store.close());
-  for (const word of ['OK', 'Yes', 'question', 'Give Me The Question', '네', '응', '질문', '시작']) {
+  for (const word of ['question', 'Give Me The Question', '질문', '시작', 'UNWRAP']) {
     assert.equal(send('Note Ask: Which? Answer: Rex / ' + word)[0], "Pick an answer that isn't a Postern command word.");
     assert.equal(send('메모 질문： 무엇? 답： ' + word, korean)[0], 'Postern 명령어는 답으로 쓸 수 없어요. 다른 답을 골라 주세요.');
   }
@@ -777,8 +777,8 @@ test('Korean free text reaches one extraction call and labeled setup bypasses it
   assert.deepEqual(calls, [plain.text]);
 });
 
-const proposal = { note: null, question: null, answers: null, from: null, anonymous: null, to: null,
-  open_after: null, wrong_reply: null, tries: null, action: 'update', reply: 'Private follow-up', offtopic: false };
+const proposal = { note: null, question: null, answers: null, to: null,
+  open_after: null, wrong_reply: null, tries: null, fail_text: null, photo_is: null, action: 'update', reply: 'Private follow-up', offtopic: false };
 
 function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
   const store = new MemoryStore();
@@ -791,7 +791,9 @@ function agentFixture(t: import('node:test').TestContext, lineEnd?: number) {
     return response;
   } });
   async function send(text: string, patch: object = {}, who = alice, at = now, photo = false) {
-    response = patch instanceof Error ? patch : { ...proposal, ...patch };
+    // Sender name and anonymity left the agent schema in 2.0.0; older cases still pass them and they are dropped here.
+    const { from: _from, anonymous: _anonymous, ...rest } = patch as Record<string, unknown>;
+    response = patch instanceof Error ? patch : { ...proposal, ...rest };
     const e = event(text, who, at, { attachments: photo });
     return drops.run(e, at, await drops.prepare(e, at), photo ? firstPhoto : undefined);
   }
@@ -803,7 +805,7 @@ test('agent gets text and flags only, remembers four turns and validates older s
   await send('정답 Ｓtraße!', {}, korean);
   await send('', {}, korean, now, true);
   for (const text of ['메모', '변경', '문의']) await send(text, { note: '메모' }, korean);
-  const gift = await send('질문은 길 이름?', { action: 'wrap', question: '길 이름?', answers: ['STRASSE'], anonymous: true }, korean);
+  const gift = await send('질문은 길 이름?', { action: 'wrap', question: '길 이름?', answers: ['STRASSE'] }, korean);
   assert.match(gift.replies[0].text, /STRASSE/);
   assert.doesNotMatch(gift.replies[0].publicText, /STRASSE|길 이름/);
   assert.equal(inputs[1].photo_attached, true);
@@ -824,7 +826,7 @@ test('agent rejects invalid changes atomically and only accepts grounded answers
   const first = await send('Keep my note and ask Pet?', { note: 'my note', question: 'Pet?' });
   assert.deepEqual(first.replies, [{ text: proposal.reply, publicText: '[reply]' }]);
   const invalid = [{ answers: ['invented'] }, { answers: ['Pip', 'fake'] }, { answers: ['시작'] },
-    { answers: ['ＯＫ!'] }, { note: 'a'.repeat(501) }, { open_after: '2026-12-21T00:00:00Z' },
+    { note: 'a'.repeat(501) }, { open_after: '2026-12-21T00:00:00Z' },
     { open_after: '2026-12-16T07:00' }, { open_after: '2026-02-30T07:00:00Z' },
     { reply: 'x'.repeat(281) }, { extra: 'field' }, { answers: [] }];
   for (const patch of invalid) {
@@ -835,7 +837,7 @@ test('agent rejects invalid changes atomically and only accepts grounded answers
   }
   assert.match((await send('text 12', { to: '12' })).replies[0].text, /number looks off/);
   assert.equal(drops.counts().kept, 0);
-  const wrapped = await send('P.I.P!', { action: 'wrap', answers: ['pip'], open_after: '2026-12-16T07:00:00.000Z', anonymous: true });
+  const wrapped = await send('P.I.P!', { action: 'wrap', answers: ['pip'], open_after: '2026-12-16T07:00:00.000Z' });
   assert.match(wrapped.replies[0].text, /Pet.*answer: pip.*Opens after 16 Dec/);
   assert.deepEqual(inputs.at(-1)!.messages, ['Keep my note and ask Pet?']);
 });
@@ -845,10 +847,9 @@ test('sender controls, complete labels, pending direct gifts and recipient answe
   for (const cmd of ['', 'STOP', 'START', '시작', 'MINE', 'CANCEL AAAA', 'UNLOCK AAAA', '🎁 BBBB',
     'OPEN ABCD', 'UNWRAP ABCD', '열기 ABCD']) await send(cmd);
   await send('START', {}, bob);
-  // Labels finish the gift without the agent; Postern asks for a From name once, like the agent path.
-  assert.match((await send('My note. Ask: Pet? Answer: Pip')).replies[0].text, /^Almost wrapped/);
+  // Labels finish the gift without the agent and without a question about the sender.
+  const labeled = await send('My note. Ask: Pet? Answer: Pip');
   assert.equal(inputs.length, 0);
-  const labeled = await send('NONE');
   assert.match(labeled.replies[0].text, /answer: Pip/);
   inputs.length = 0;
   const quoted = await send('Wrap this note for Sam: "See you at six". Ask: Bike? Answer: Red From: Al');
@@ -858,7 +859,7 @@ test('sender controls, complete labels, pending direct gifts and recipient answe
     action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], from: 'Bea', to: '(202) 555-0102'
   });
   assert.equal(wrapped.direct?.to, bob);
-  assert.match(wrapped.direct!.text, /^Bea wrapped/);
+  assert.match(wrapped.direct!.text, /^Someone wrapped a gift for you 🎁/);
   drops.delivered(wrapped.direct!);
   await send('OK', {}, bob);
   await send('Not my guess', {}, bob);
@@ -918,7 +919,7 @@ test('sender can set a wrong-answer line; it never carries the answer', async t 
   assert.equal(drops.counts().kept, 0);
   assert.doesNotMatch(leak.replies[0].text, /Wrapped/);
   const gift = await send('Keep hi, ask Pet? Pip. If wrong say "Cold! Think fluffy"',
-    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'Cold! Think fluffy', anonymous: true });
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], wrong_reply: 'Cold! Think fluffy' });
   assert.match(gift.replies[0].text, /If wrong: “Cold! Think fluffy”/);
   assert.doesNotMatch(gift.replies[0].publicText, /fluffy/);
   const open = (text: string) => { const e = event(text, bob, now); return drops.run(e, now).replies; };
@@ -929,35 +930,38 @@ test('sender can set a wrong-answer line; it never carries the answer', async t 
   assert.match(open('pip').map(r => r.text).join(' '), /hi/);
 });
 
-test('agent asks once for a From name before wrapping; a name or NONE wraps the draft unchanged', async t => {
+test('agent wraps a finished gift at once, without asking who it is from', async t => {
   const { send, drops, inputs } = agentFixture(t);
-  const asked = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
-  assert.match(asked.replies[0].text, /^Almost wrapped/);
-  assert.equal(drops.counts().kept, 0);
-  const named = await send('Mina', { action: 'other', reply: 'Hi Mina!' });
-  assert.equal(inputs.at(-1)!.draft.asked_from, true);
-  assert.match(named.replies[0].text, /^Wrapped as .*From: Mina\./);
+  const wrapped = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
+  assert.match(wrapped.replies[0].text, /^Wrapped as \w{4} 🎁 Opens once for “Pet\?” \(answer: Pip\)\. Expires/);
   assert.equal(drops.counts().kept, 1);
-  await send('Keep yo, ask Cat? Momo', { action: 'wrap', note: 'yo', question: 'Cat?', answers: ['Momo'] });
-  const hidden = await send('NONE', { action: 'other', reply: 'ok' });
-  assert.match(hidden.replies[0].text, /^Wrapped as .*From: anonymous\./);
-  await send('Keep a, ask Dog? Rex', { action: 'wrap', note: 'a', question: 'Dog?', answers: ['Rex'] });
-  const phrased = await send("it's from your favorite sister in the whole world", { action: 'wrap', from: 'your favorite sister' });
-  assert.match(phrased.replies[0].text, /From: your favorite sister\./);
-  assert.equal(drops.counts().kept, 3);
+  assert.deepEqual(Object.keys(inputs[0].draft).sort(), ['answers', 'fail_photo', 'fail_text', 'note', 'open_after', 'photo', 'question', 'to', 'tries', 'wrong_reply']);
 });
 
-test('after the From question a name the sender did not type is ignored', async t => {
-  const { send } = agentFixture(t);
-  await send('Keep hi for Jay, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
-  const edited = await send('change the answer to Rex', { action: 'wrap', from: 'Jay', answers: ['Rex'] });
-  assert.match(edited.replies[0].text, /answer: Rex.*From: anonymous\./s);
+test('sender sets a line and a photo for a recipient who uses up every try', async t => {
+  const { send, drops } = agentFixture(t);
+  await send('send this if they fail', { photo_is: 'fail', reply: 'Saved for a miss.' }, alice, now, true);
+  const wrapped = await send('Keep hi, ask Pet? Pip, 2 tries, if they fail say Too bad', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], tries: 2, fail_text: 'Too bad' });
+  assert.match(wrapped.replies[0].text, /After the last try: “Too bad” After the last try: a photo\. Tries: 2\. /);
+  assert.doesNotMatch(wrapped.replies[0].publicText, /Too bad/);
+  assert.doesNotMatch(wrapped.replies[0].text, /Inside: /);
+  const gift = code(wrapped.replies[0].text);
+  await send('UNWRAP ' + gift, {}, bob);
+  await send('Rex', {}, bob);
+  const failed = await send('Max', {}, bob);
+  assert.deepEqual(failed.replies.map(r => r.text), ['Too bad', '[photo]', 'Locked. Ask the person who sent it to text UNLOCK ' + gift + '.']);
+  assert.deepEqual(failed.replies[1].action, { kind: 'dropPhoto', fail: gift });
+  assert.deepEqual(drops.failPhoto(gift), firstPhoto);
+  assert.equal(failed.releaseId, undefined);
+  // A fail photo alone is not a gift, and failure handling needs a question.
+  const lone = await send('send this if they fail', { action: 'wrap', photo_is: 'fail' }, carol, now, true);
+  assert.doesNotMatch(lone.replies[0].text, /^Wrapped/);
 });
 
 test('a number sent after wrapping texts that gift to a known recipient and never becomes a note', async t => {
   const { send, drops, inputs } = agentFixture(t);
   await send('hello', { action: 'other', reply: 'hi' }, bob);
-  const wrapped = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], anonymous: true });
+  const wrapped = await send('Keep hi, ask Pet? Pip', { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'] });
   assert.match(wrapped.replies[0].text, /send me their number/);
   const code = /Wrapped as (\w{4})/.exec(wrapped.replies[0].text)![1];
   const asked = inputs.length;
@@ -972,7 +976,7 @@ test('a number sent after wrapping texts that gift to a known recipient and neve
   assert.match(later.direct!.success.text, new RegExp('texted gift ' + code));
   assert.doesNotMatch(later.direct!.success.publicText, new RegExp(code));
   assert.equal(drops.counts().kept, 1);
-  const again = await send(bob, { action: 'wrap', note: bob, anonymous: true });
+  const again = await send(bob, { action: 'wrap', note: bob });
   assert.equal(drops.counts().kept, 1);
   assert.doesNotMatch(again.replies[0].text, /Wrapped/);
 });
@@ -1008,7 +1012,7 @@ test('sender sets the number of tries and hears how it went', async t => {
     return drops.run(e, now, await drops.prepare(e, now));
   };
   const one = await say('Keep hi, ask Pet? Pip, one chance only', alice,
-    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], tries: 1, anonymous: true });
+    { action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], tries: 1 });
   assert.match(one.replies[0].text, /Tries: 1\. /);
   const code = /Wrapped as (\w{4})/.exec(one.replies[0].text)![1];
   assert.match((await say('UNWRAP ' + code, bob)).replies.at(-1)!.text, /You have 1 try\./);
@@ -1016,7 +1020,7 @@ test('sender sets the number of tries and hears how it went', async t => {
   assert.match(miss.replies.at(-1)!.text, /^Locked/);
   assert.match((await say('UNWRAP ' + code, bob)).replies[0].text, /^Locked/);
   const five = await say('Keep yo, ask Cat? Momo, five tries', alice,
-    { action: 'wrap', note: 'yo', question: 'Cat?', answers: ['Momo'], tries: 5, anonymous: true });
+    { action: 'wrap', note: 'yo', question: 'Cat?', answers: ['Momo'], tries: 5 });
   const second = /Wrapped as (\w{4})/.exec(five.replies[0].text)![1];
   await say('UNWRAP ' + second, carol);
   assert.match((await say('Rex', carol)).replies[0].text, /^Not quite\. 4 tries left\.$/);
@@ -1063,7 +1067,7 @@ test('twelve texts in a row that move no gift forward lock the agent even when n
 test('a question over 200 characters is not accepted', async t => {
   const { send, drops } = agentFixture(t);
   const long = 'q'.repeat(201) + '?';
-  await send('hi ' + long + ' Pip', { action: 'wrap', note: 'hi', question: long, answers: ['Pip'], anonymous: true });
+  await send('hi ' + long + ' Pip', { action: 'wrap', note: 'hi', question: long, answers: ['Pip'] });
   await send('hi Ask: ' + long + ' Answer: Pip', { action: 'other', reply: '' });
   assert.equal(drops.counts().kept, 0);
 });
@@ -1084,4 +1088,17 @@ test('XMAS opens for anyone, again and again, with a hint on a wrong answer', t 
   send('a', bob); send('b', bob);
   assert.deepEqual(send('c', bob), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
   assert.match(send('UNWRAP XMAS', bob)[1], /You have 3 tries/);
+});
+
+test('yes-words can be answers and open a waiting gift even with a direct invitation outstanding', async t => {
+  const { send, drops } = agentFixture(t);
+  await send('hello', { action: 'other', reply: 'hi' }, bob);
+  const first = await send('Keep: one To: ' + bob + ' Ask: Coming? Answer: 네 / OK', alice);
+  drops.delivered(first.direct!);
+  assert.match((await send('OK', {}, bob)).replies[1].text, /“Coming\?”/);
+  const second = await send('Keep: two To: ' + bob + ' Ask: Other? Answer: Rex', alice);
+  drops.delivered(second.direct!);
+  const opened = await send('ok', {}, bob);
+  assert.equal(opened.releaseId !== undefined, true);
+  assert.match(opened.replies[1].text, /one/);
 });

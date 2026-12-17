@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0
+
+- A gift needs three things: what goes inside, a question and its answer. Postern no longer asks who it is from.
+- Two optional extras: a hint the recipient gets after a wrong answer, and a line or a photo they get once every try is used up.
+- Yes, OK, 네 and 응 can be answers.
+
 ## 1.10.1
 
 - The reel is served with its length, so byte-range requests work through the cache.
