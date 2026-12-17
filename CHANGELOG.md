@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+
+- A Christmas gift anyone can open: text UNWRAP XMAS, or open /o/XMAS. It asks one riddle, gives a hint after a wrong answer, and never expires.
+
 ## 1.8.0
 
 - After an unwrap on the phone, the last bubble invites a gift back: "Want to wrap one back? Text me what goes inside."

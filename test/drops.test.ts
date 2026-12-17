@@ -147,7 +147,7 @@ test('the fifth unknown code mutes for one hour; SAMPLE stays openable and VAULT
   }
   assert.match(send('OPEN VAULT')[0], /vault’s secret/);
   for (let i = 0; i < 8; i++) assert.match(send('unrelated')[0], /Try again/);
-  assert.deepEqual(drops.counts(), { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 8, vaultOpened: 0, returned: 0, wrappedBack: 0 });
+  assert.deepEqual(drops.counts(), { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 8, vaultOpened: 0, returned: 0, wrappedBack: 0, promoOpened: 0 });
 });
 
 test('setup, pending answers and queued payloads survive reopen without plaintext on disk', t => {
@@ -1066,4 +1066,22 @@ test('a question over 200 characters is not accepted', async t => {
   await send('hi ' + long + ' Pip', { action: 'wrap', note: 'hi', question: long, answers: ['Pip'], anonymous: true });
   await send('hi Ask: ' + long + ' Answer: Pip', { action: 'other', reply: '' });
   assert.equal(drops.counts().kept, 0);
+});
+
+test('XMAS opens for anyone, again and again, with a hint on a wrong answer', t => {
+  const { store, send, drops } = fixture();
+  t.after(() => store.close());
+  for (const who of [alice, bob, alice]) {
+    const arrival = send('UNWRAP XMAS', who);
+    assert.match(arrival[1], /^Postern wrapped a gift for you 🎁\nAnswer to unwrap it: “What kind of music do Santa's elves like best\?” You have 3 tries\.$/);
+    assert.equal(send('jazz', who)[0], 'Not quite. Think of what elves do to gifts all day.\n2 tries left.');
+    assert.deepEqual(send('Wrap', who), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nWrap music. Merry Christmas 🎄', '[[img:/img/xmas.jpg]]']);
+  }
+  assert.equal(drops.counts().promoOpened, 3);
+  assert.equal(drops.counts().opened, 0);
+  assert.equal(drops.claim('XMAS', now + 400 * 86_400_000), 'live');
+  send('xmas', bob);
+  send('a', bob); send('b', bob);
+  assert.match(send('c', bob).at(-1)!, /^Locked\. Text UNWRAP XMAS for three more tries\.$/);
+  assert.match(send('UNWRAP XMAS', bob)[1], /You have 3 tries/);
 });

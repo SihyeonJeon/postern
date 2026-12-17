@@ -27,12 +27,19 @@ const directReply = /^(?:🎁\s*)?(?:OK|YES|START|OPEN|UNWRAP|GIVE ME THE QUESTI
 const hour = 3_600_000;
 const week = 7 * 24 * hour;
 const sampleAnswers = ['piano', 'keyboard', 'a piano', 'a keyboard', '피아노', '키보드'];
+// Gifts built into Postern: anyone can open them, any number of times, and they never expire.
+const builtIn = {
+  SAMPLE: { question: 'sample-question', note: 'sample-note', answers: sampleAnswers },
+  XMAS: { question: 'xmas-question', note: 'xmas-note', hint: 'xmas-hint', from: 'Postern', photo: 'xmas',
+    answers: ['wrap', 'rap', 'wrap music', 'rap music', 'wrapping', 'wrapping music', '울면'] }
+} as const;
+const isBuiltIn = (code: string): code is keyof typeof builtIn => Object.hasOwn(builtIn, code);
 type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; wraps?: number; got?: boolean; back?: boolean; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
 type Reply = { text: string; publicText: string; action?: OutboundAction | { kind: 'dropPhoto' }; split?: OutboundAction[] };
-type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened';
+type Illustration = 'arrived' | 'unwrapped' | 'locked' | 'opened' | 'xmas';
 type Notice = { owner: string; chat: string; id: string; plan: OutboundAction[] };
 export type Direct = {
   code: string; to: string; image: string; text: string;
@@ -74,6 +81,7 @@ export class Drops {
       CREATE INDEX IF NOT EXISTS drop_drafts_expiry ON drop_drafts(expiry);
       CREATE TABLE IF NOT EXISTS drop_codes (code TEXT PRIMARY KEY);
       INSERT OR IGNORE INTO drop_codes SELECT code FROM drops;
+      INSERT OR IGNORE INTO drop_codes VALUES ('XMAS');
       CREATE INDEX IF NOT EXISTS drops_id ON drops(id);
       CREATE INDEX IF NOT EXISTS drops_expiry ON drops(expiry);
       CREATE INDEX IF NOT EXISTS drops_owner ON drops(owner);
@@ -141,7 +149,7 @@ export class Drops {
   isStopped(owner: string) { return this.state(owner).stopped === true; }
 
   counts() {
-    const counts = { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 0, vaultOpened: 0, returned: 0, wrappedBack: 0 };
+    const counts = { kept: 0, opened: 0, locked: 0, expired: 0, vaultAttempts: 0, vaultOpened: 0, returned: 0, wrappedBack: 0, promoOpened: 0 };
     for (const row of this.db.prepare('SELECT key, count FROM drop_counts').all()) {
       counts[row.key as keyof typeof counts] = Number(row.count);
     }
@@ -168,12 +176,14 @@ export class Drops {
   private remove(drop: Drop) { this.db.prepare('DELETE FROM drops WHERE id = ?').run(drop.id); }
 
   claim(code: string, now: number): 'live' | number | undefined {
+    if (code === 'XMAS') return 'live';
     if (this.db.prepare('SELECT 1 FROM drops WHERE code = ? AND expiry > ?').get(code, now)) return 'live';
     return this.db.prepare('SELECT opened FROM unwrapped WHERE code = ? AND opened > ?')
       .get(code, now - history)?.opened as number | undefined;
   }
 
   claimFrom(code: string) {
+    if (code === 'XMAS') return builtIn.XMAS.from;
     const row = this.db.prepare('SELECT id, sealed FROM drops WHERE code = ?').get(code);
     if (row) return this.crypto.open<Gift>(String(row.sealed), String(row.id)).from;
   }
@@ -410,9 +420,9 @@ export class Drops {
       delete state.pending;
       delete state.clarify;
       const drop = this.drop(code);
-      if (code === 'SAMPLE' || code === 'VAULT') {
+      if (isBuiltIn(code) || code === 'VAULT') {
         state.pending = { code, id: code };
-        if (code === 'SAMPLE') question(copy['sample-question'], 3);
+        if (isBuiltIn(code)) question(copy[builtIn[code].question], 3, 'from' in builtIn[code] ? builtIn[code].from : undefined);
         else reply(format(copy['vault-arrival'], { question: copy['vault-question'] }),
           format(copy['vault-arrival'], { question: '[question]' }));
       } else if (!drop || drop.source !== event.source || drop.expiry <= now) {
@@ -467,12 +477,12 @@ export class Drops {
       result.input = '[answer]';
       const { code, id } = state.pending;
       const drop = this.drop(code);
-      if (code !== 'SAMPLE' && code !== 'VAULT' && (!drop || drop.id !== id || drop.expiry <= now)) {
+      if (!isBuiltIn(code) && code !== 'VAULT' && (!drop || drop.id !== id || drop.expiry <= now)) {
         delete state.pending;
         reply(copy.missing);
       } else if (drop && drop.tries >= this.limit(drop)) {
         reply(copy['already-locked']);
-      } else if (code === 'SAMPLE' && state.pending.sampleTries === 3) {
+      } else if (isBuiltIn(code) && state.pending.sampleTries === 3) {
         codeReply(copy['sample-locked'], code);
       } else if (Array.from(event.text).length > 60 || /[\r\n\u0085\u2028\u2029]/u.test(event.text)) {
         reply(this.answerOnly(state.pending, copy));
@@ -484,15 +494,36 @@ export class Drops {
             if (event.source === 'linq') this.count('vaultOpened');
             reply(format(copy.unwrapped, { note: copy['vault-note'] }), format(copy.unwrapped, { note: '[kept text]' }));
           } else reply(copy['vault-wrong']);
-        } else if (code === 'SAMPLE') {
-          if (sampleAnswers.includes(answer)) {
+        } else if (isBuiltIn(code)) {
+          const gift = builtIn[code];
+          if ((gift.answers as readonly string[]).includes(answer)) {
             delete state.pending;
-            this.release(copy, { content: copy['sample-note'] }, result.replies, now);
+            if (code === 'XMAS') {
+              // The Christmas gift opens like a friend's gift on the phone: confetti, the note in invisible ink, the picture, then the invitation to wrap one back.
+              const note = copy[gift.note];
+              const linq = event.source === 'linq';
+              image('unwrapped');
+              const opened: Reply = { text: format(copy.unwrapped, { note }), publicText: format(copy.unwrapped, { note }) };
+              if (linq) Object.defineProperty(opened, 'split', { enumerable: false, configurable: true, value: [
+                { kind: 'text', text: copy['unwrapped-head'], screen: 'confetti' }, { kind: 'text', text: note, invisible: true }] });
+              result.replies.push(opened);
+              const picture: Reply = this.image('xmas');
+              if (linq) Object.defineProperty(picture, 'split', { enumerable: false, configurable: true, value: [
+                picture.action, { kind: 'text', text: copy['wrap-back'] }] });
+              result.replies.push(picture);
+              if (linq) {
+                state.got = true;
+                this.count('promoOpened');
+              }
+            } else this.release(copy, { content: copy[gift.note] }, result.replies, now);
           } else {
             state.pending.sampleTries = (state.pending.sampleTries ?? 0) + 1;
             if (state.pending.sampleTries === 3) {
               image('locked');
               codeReply(copy['sample-locked'], code);
+            } else if ('hint' in gift) {
+              const left = { tries: triesLeft(copy, 3 - state.pending.sampleTries), n: 3 - state.pending.sampleTries };
+              reply(format(copy['wrong-custom'], { ...left, text: copy[gift.hint] }));
             } else reply(wrong(state.pending.sampleTries));
           }
         } else if (drop) {
@@ -737,8 +768,8 @@ export class Drops {
 
   private answerOnly(pending: NonNullable<State['pending']>, copy: Catalog) {
     if (pending.code === 'VAULT') return copy['vault-answer'];
-    const drop = pending.code === 'SAMPLE' ? undefined : this.drop(pending.code);
-    const used = pending.code === 'SAMPLE' ? pending.sampleTries : drop?.tries;
+    const drop = isBuiltIn(pending.code) ? undefined : this.drop(pending.code);
+    const used = isBuiltIn(pending.code) ? pending.sampleTries : drop?.tries;
     const left = Math.max(0, (drop ? this.limit(drop) : 3) - (used ?? 0));
     return format(copy['answer-only'], { tries: triesLeft(copy, left) });
   }
