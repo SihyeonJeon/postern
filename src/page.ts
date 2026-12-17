@@ -41,7 +41,7 @@ export async function pageAsset(path: string, response: ServerResponse) {
       response.end(data.subarray(start, end + 1));
       return true;
     }
-    response.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', ...(type === 'video/mp4' ? { 'accept-ranges': 'bytes' } : {}) });
+    response.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', ...(type === 'video/mp4' ? { 'accept-ranges': 'bytes', 'content-length': data.length } : {}) });
     response.end(data);
     return true;
   } catch (error) {

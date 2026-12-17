@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- The reel is served with its length, so byte-range requests work through the cache.
+
 ## 1.10.0
 
 - The home page plays the 14-second reel of a gift being unwrapped.
