@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0
+
+- A right answer is told first ("Right answer 🎉", with the confetti), then the gift follows.
+- Postern's own pictures go out only when a gift arrives. Unwrap, lock and sender notices are text.
+
 ## 2.0.1
 
 - A gift with no sender name arrives as "A gift for you 🎁".

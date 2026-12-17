@@ -219,6 +219,13 @@ export class Drops {
       action: { kind: 'attachment' as const, media: { url: `${this.config.url ?? ''}${path}?v=${dropVersion}` } } };
   }
 
+  private right(copy: Catalog, confetti: boolean): Reply {
+    const reply: Reply = { text: copy['unwrapped-right'], publicText: copy['unwrapped-right'] };
+    if (confetti) Object.defineProperty(reply, 'split', { enumerable: false, configurable: true,
+      value: [{ kind: 'text', text: copy['unwrapped-right'], screen: 'confetti' }] });
+    return reply;
+  }
+
   private limit(drop: Drop) { return this.crypto.open<Gift>(drop.sealed, drop.id).maxTries ?? 3; }
 
   private opened(drop: Drop, now: number) {
@@ -235,7 +242,8 @@ export class Drops {
       n: kind === 'opened' ? drop.tries + 1 : setup.maxTries ?? 3,
       wrongs: (setup.maxTries ?? 3) === 1 ? '1 wrong answer' : `${setup.maxTries ?? 3} wrong answers` });
     const reply = { text, publicText: text.replaceAll(drop.code, '[code]') };
-    const image = kind === 'opened' ? this.image('opened') : undefined;
+    // Mascot pictures go out only when a gift arrives.
+    const image = undefined as ReturnType<Drops['image']> | undefined;
     if (drop.source === 'linq') {
       const plan: OutboundAction[] = [];
       if (image) plan.push(image.action);
@@ -523,10 +531,11 @@ export class Drops {
               // The Christmas gift opens like a friend's gift on the phone: confetti, the note in invisible ink, the picture, then the invitation to wrap one back.
               const note = copy[gift.note];
               const linq = event.source === 'linq';
-              image('unwrapped');
+              const right = (gift.answers as readonly string[]).includes(answer);
+              if (right) result.replies.push(this.right(copy, linq));
               const opened: Reply = { text: format(copy.unwrapped, { note }), publicText: format(copy.unwrapped, { note }) };
               if (linq) Object.defineProperty(opened, 'split', { enumerable: false, configurable: true, value: [
-                { kind: 'text', text: copy['unwrapped-head'], screen: 'confetti' }, { kind: 'text', text: note, invisible: true }] });
+                { kind: 'text', text: copy['unwrapped-head'], ...(right ? {} : { screen: 'confetti' as const }) }, { kind: 'text', text: note, invisible: true }] });
               result.replies.push(opened);
               const picture: Reply = this.image('xmas');
               if (linq) Object.defineProperty(picture, 'split', { enumerable: false, configurable: true, value: [
@@ -540,7 +549,6 @@ export class Drops {
           } else {
             state.pending.sampleTries = (state.pending.sampleTries ?? 0) + 1;
             if (state.pending.sampleTries === 3) {
-              image('locked');
               codeReply(copy['sample-locked'], code);
             } else if ('hint' in gift) {
               const left = { tries: triesLeft(copy, 3 - state.pending.sampleTries), n: 3 - state.pending.sampleTries };
@@ -565,7 +573,6 @@ export class Drops {
               // What the sender set for failure goes out in place of the lock picture.
               if (setup.failText) reply(setup.failText, '[fail text]');
               if (setup.failPhoto && drop.source === 'linq') result.replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto', fail: code } });
-              if (!setup.failText && !setup.failPhoto) image('locked');
               codeReply(copy.locked, code);
             } else if (setup.wrongReply) {
               const left = { tries: triesLeft(copy, max - tries), n: max - tries };
@@ -826,12 +833,15 @@ export class Drops {
       this.remove(drop);
       this.opened(drop, now);
     }
-    replies.push(this.image('unwrapped'));
+    // A right answer is told first; confetti rides on that bubble, or on the opening line when there was no question.
+    const linq = drop?.source === 'linq';
+    if (setup.question || !drop) replies.push(this.right(copy, linq));
+    if (!setup.content && !setup.question) replies.push({ text: copy['unwrapped-head'], publicText: copy['unwrapped-head'] });
     if (setup.content && drop?.source === 'linq') {
       // On the phone the opening line arrives with confetti and the note in invisible ink, to be rubbed open.
       const reply: Reply = { text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) };
       Object.defineProperty(reply, 'split', { enumerable: false, configurable: true, value: [
-        { kind: 'text', text: copy['unwrapped-head'], screen: 'confetti' }, { kind: 'text', text: setup.content, invisible: true }] });
+        { kind: 'text', text: copy['unwrapped-head'], ...(setup.question ? {} : { screen: 'confetti' as const }) }, { kind: 'text', text: setup.content, invisible: true }] });
       replies.push(reply);
     } else if (setup.content) replies.push({ text: format(copy.unwrapped, { note: setup.content }), publicText: format(copy.unwrapped, { note: '[kept text]' }) });
     if (setup.photo) replies.push({ text: '[photo]', publicText: '[photo]', action: { kind: 'dropPhoto' } });

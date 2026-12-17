@@ -960,7 +960,7 @@ test('free-form phone and web drops disclose accepted answers only to the sender
   assert.doesNotMatch(opened.replies.join(' '), /Busan|sunflower/);
   assert.match((await web('only if he knows my city?', opened.session)).replies[0], /Not quite/);
   assert.deepEqual((await web('BUSAN', opened.session)).replies,
-    ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nwifi is sunflower88']);
+    ['Right answer 🎉', 'Here it is:\nwifi is sunflower88']);
   await fixture.post(message('natural', { text: input }));
   await until(() => store.publicTurns(5, true, true).length);
   assert.match(fixture.writes()[0].body.message.parts[0].value, /answer: Busan/);
@@ -1014,7 +1014,7 @@ for (const scenario of ['accepted', 'HTTP 400', 'lookup failure', 'timeout'] as 
       const notes = fixture.writes().filter(r => r.body.message.parts[0].value?.startsWith('Here it is:'));
       assert.equal(notes.length, 2);
       assert.deepEqual(notes[0].body, notes[1].body);
-      assert.equal(fixture.writes().filter(r => r.body.message.parts[0].url?.includes('unwrapped.jpg')).length, 1);
+      assert.equal(fixture.writes().filter(r => r.body.message.parts[0].value === 'Right answer 🎉').length, 1);
     }
     if (scenario === 'lookup failure') {
       assert.equal(store.turns(1)[0].outcome, 'failed');
@@ -1079,11 +1079,10 @@ test('browser panes open a shared web drop with separate sessions and four phone
   assert.notEqual(friend.session, sender.session);
   assert.equal(friend.replies[0], '[[img:/img/arrived.jpg]]');
   const unwrapped = await web('Pip', friend.session);
-  assert.equal(unwrapped.replies[0], '[[img:/img/unwrapped.jpg]]');
+  assert.equal(unwrapped.replies[0], 'Right answer 🎉');
   assert.match(unwrapped.replies[1], /Look under the piano/);
   const receipt = await web('MINE', sender.session);
-  assert.equal(receipt.replies[0], '[[img:/img/opened.jpg]]');
-  assert.match(receipt.replies[1], /was unwrapped at/);
+  assert.match(receipt.replies[0], /was unwrapped at/);
   assert.deepEqual(await fetch(fixture.url + '/api/counts').then(r => r.json()),
     { kept: 0, opened: 0, locked: 0, expired: 0, returned: 0, wrappedBack: 0 });
   assert.equal(fixture.writes().length, 0);
@@ -1148,25 +1147,24 @@ for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
       { filename: 'photo.png', content_type: 'image/png', size_bytes: bytes.length });
     assert.deepEqual(fixture.calls.find(r => r.method === 'PUT')!.body, bytes);
     if (failure === 'none') {
-      await until(() => parts().length === 11);
-      assert.deepEqual(parts().slice(4, 10), [
-        { type: 'media', url: `https://example.test/img/unwrapped.jpg?v=${appVersion}` },
+      await until(() => parts().length === 10);
+      assert.deepEqual(parts().slice(4, 9), [
+        { type: 'text', value: 'Right answer 🎉' },
         { type: 'text', value: 'Here it is:' },
         { type: 'text', value: 'Hidden 315.' },
         { type: 'media', attachment_id: 'private-id' },
-        { type: 'text', value: 'Want to wrap one back? Text me what goes inside.' },
-        { type: 'media', url: `https://example.test/img/opened.jpg?v=${appVersion}` }
+        { type: 'text', value: 'Want to wrap one back? Text me what goes inside.' }
       ]);
       const effects = fixture.calls.filter(r => r.path.endsWith('/messages')).map(r => r.body.message.effect);
-      assert.deepEqual(effects.slice(5, 7), [{ type: 'screen', name: 'confetti' }, { type: 'bubble', name: 'invisible' }]);
-      assert.ok(parts()[10].value.startsWith(token + ' was unwrapped at '));
+      assert.deepEqual(effects.slice(4, 7), [{ type: 'screen', name: 'confetti' }, undefined, { type: 'bubble', name: 'invisible' }]);
+      assert.ok(parts()[9].value.startsWith(token + ' was unwrapped at '));
       assert.equal(drops.counts().opened, 1);
     } else {
       assert.ok(store.turns(5).some(turn => turn.outcome === 'failed'));
       if (partial) {
         assert.equal(rejected.length, 4);
         assert.equal(new Set(rejected.map(r => r.key)).size, 1);
-        assert.equal(parts().filter(p => p.url?.includes('unwrapped.jpg')).length, 1);
+        assert.equal(parts().filter(p => p.value === 'Right answer 🎉').length, 1);
         assert.equal(parts().filter(p => p.value?.startsWith('Here it is:')).length, failure === 'note' ? 4 : 1);
         assert.equal(parts().filter(p => p.attachment_id).length, failure === 'note' ? 0 : failure === 'photo' ? 4 : 1);
         assert.equal(fixture.calls.filter(r => r.method === 'PUT').length, 1);
@@ -1185,7 +1183,7 @@ for (const failure of ['none', 'upload', 'note', 'photo'] as const) {
     assert.equal(turns.at(-1).input, '[photo]');
     assert.ok(turns.at(-2).replies.includes('[image]'));
     if (failure === 'none') assert.deepEqual(turns[0].replies, [
-      '[image]', 'Here it is:\n[kept text]', '[photo]'
+      'Right answer 🎉', 'Here it is:\n[kept text]', '[photo]'
     ]);
     assert.doesNotMatch(JSON.stringify([turns, store.turns(10)]), /https:|secret=|private-id|Hidden 315|Rex|example photo data/);
     assert.ok(!JSON.stringify(turns).includes(bytes.toString('base64')));

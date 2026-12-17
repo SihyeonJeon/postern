@@ -50,7 +50,7 @@ test('START and one follow-up produce two bubbles, and a bare lowercase code bur
   assert.equal(kept.length, 2);
   assert.equal(kept[1], `https://example.test/o/${token}`);
   assert.deepEqual(send(token.toLowerCase(), bob), [
-    '[[img:/img/unwrapped.jpg]]', 'Here it is:\nThe gift is under the stairs'
+    'Here it is:\nThe gift is under the stairs'
   ]);
   assert.match(send(`OPEN ${token}`, carol)[0], /^No gift/);
   assert.equal(drops.counts().opened, 1);
@@ -69,7 +69,7 @@ test('question, exact Unicode comparison, length checks, global lock and owner-o
   assert.deepEqual(send('wrong', bob), ['Not quite. 2 tries left.']);
   assert.deepEqual(send('Bori please', bob), ['Not quite. 1 try left.']);
   assert.deepEqual(send('x'.repeat(61), bob), ['Just the answer, please. 1 try left.']);
-  assert.deepEqual(send('wrong again', bob), ['[[img:/img/locked.jpg]]', `Locked. Ask the person who sent it to text UNLOCK ${token}.`]);
+  assert.deepEqual(send('wrong again', bob), [`Locked. Ask the person who sent it to text UNLOCK ${token}.`]);
   assert.match(send(`OPEN ${token}`, carol)[0], /^Locked/);
   assert.match(send(`UNLOCK ${token}`, carol)[0], /^No gift/);
   assert.match(send(`UNLOCK ${token}`)[0], /unlocked/);
@@ -87,7 +87,7 @@ test('time gate is zoned and uses no tries; expiry caps at the line end', t => {
   t.after(() => store.close());
   const token = keep('tell her the ring is in the blue mug, but only after Dec 18 9am Seoul time');
   assert.match(send(`OPEN ${token}`, bob, opens - 1)[0], /Asia\/Seoul/);
-  assert.match(send(`OPEN ${token}`, bob, opens)[1], /ring is in the blue mug/);
+  assert.match(send(`OPEN ${token}`, bob, opens)[0], /ring is in the blue mug/);
   const firstNotice = store.pending(1, opens)[0];
   store.complete(firstNotice, { receivedAt: opens, kind: 'message', group: false, replies: [], outcome: 'complete' });
   const gated = keep('Keep: note; Ask: Dog? Answer: Bori; Open after: Dec 18 9am KST');
@@ -118,7 +118,7 @@ test('seven-day expiry, cancel, STOP, attachments, and sender clarification', t 
   assert.equal(drops.counts().kept, 3);
   assert.deepEqual(send('STOP'), []);
   assert.deepEqual(send('MINE'), []);
-  assert.match(send(`OPEN ${claimable}`, bob)[1], /another secret/);
+  assert.match(send(`OPEN ${claimable}`, bob)[0], /another secret/);
   assert.equal(store.pending(20, now).length, 0);
   assert.match(send(`OPEN ${expires}`, bob, now + week)[0], /^No gift/);
   assert.equal(drops.counts().expired, 1);
@@ -138,7 +138,7 @@ test('the fifth unknown code mutes for one hour; SAMPLE stays openable and VAULT
   assert.match(send('OPEN SAMPLE', bob, now + 3_600_000)[1], /3 tries/);
   assert.deepEqual(send('wrong', bob, now + 3_600_000), ['Not quite. 2 tries left.']);
   send('wrong', bob, now + 3_600_000);
-  assert.match(send('wrong', bob, now + 3_600_000)[1], /^Locked/);
+  assert.match(send('wrong', bob, now + 3_600_000)[0], /^Locked/);
   assert.match(send('OPEN SAMPLE', bob, now + 3_600_000)[1], /3 tries/);
   assert.match(send('piano', bob, now + 3_600_000)[1], /Right, a piano/);
   for (const who of [alice, carol]) {
@@ -210,7 +210,7 @@ test('free-form alternatives use the original time gate and normalized answers',
   const send = async (text: string, who = alice, at = now) => {
     const input = event(text, who, at);
     const setup = await drops.prepare(input, at);
-    return drops.run(input, at, setup).replies.find(r => r.publicText !== '[image]')?.text;
+    return drops.run(input, at, setup).replies.find(r => r.publicText !== '[image]' && r.text !== 'Right answer 🎉')?.text;
   };
   const note = 'Ticket 77. Which street? Straße/Main';
   const kept = await send(note + ' Open after: Dec 18 9am KST');
@@ -296,11 +296,11 @@ test('Dec 15 keeps a Dec 25 Seoul clue, Dec 23 opens, and Jan 2 is excluded', t 
   const kept = send('Keep: Holiday clue Open after: Dec 25 09:00 Seoul', alice, start)[0];
   assert.match(kept, /Opens after 25 Dec 2026, 09:00.*Expires 28 Dec 2026, 00:00 UTC/);
   assert.match(send('OPEN ' + code(kept), bob, christmas - 1)[0], /That opens/);
-  assert.match(send('OPEN ' + code(kept), bob, christmas)[1], /Holiday clue/);
+  assert.match(send('OPEN ' + code(kept), bob, christmas)[0], /Holiday clue/);
   assert.deepEqual(send('Keep: Too late Open after: 2027-01-02T00:00Z', alice, start),
     ['That time is too late. The latest I can open it is 1 Jan 2027, 23:59 UTC.']);
   const early = code(send('Keep: Judge clue', alice, Date.UTC(2026, 11, 22))[0]);
-  assert.match(send('OPEN ' + early, bob, Date.UTC(2026, 11, 23))[1], /Judge clue/);
+  assert.match(send('OPEN ' + early, bob, Date.UTC(2026, 11, 23))[0], /Judge clue/);
 });
 
 test('shed condition waits for Rex or NONE, without passing the follow-up to the extractor', async t => {
@@ -325,7 +325,7 @@ test('shed condition waits for Rex or NONE, without passing the follow-up to the
   assert.deepEqual(await send(note), [prompt]);
   const plain = await send('NONE');
   assert.match(plain[0], /for anyone with the card/);
-  assert.match((await send('OPEN ' + code(plain[0]), carol))[1], /in the shed/);
+  assert.match((await send('OPEN ' + code(plain[0]), carol))[0], /in the shed/);
   assert.equal((await send('Buy milk on the way home')).length, 2);
   assert.deepEqual(calls, [note, note]);
 });
@@ -382,7 +382,7 @@ test('SAMPLE accepts all four answers and web VAULT attempts stay private', t =>
   t.after(() => store.close());
   for (const answer of ['piano', 'a piano', 'keyboard', 'a keyboard']) {
     assert.match(send('OPEN SAMPLE')[1], /I have keys but open no doors. What am I\?/);
-    assert.deepEqual(send(answer), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nRight, a piano. Gift hunters hide things under it all the time.\nNow leave a real clue for a friend: text START.']);
+    assert.deepEqual(send(answer), ['Right answer 🎉', 'Here it is:\nRight, a piano. Gift hunters hide things under it all the time.\nNow leave a real clue for a friend: text START.']);
   }
   for (const text of ['OPEN VAULT', 'trial']) drops.run({ ...event(text, bob, now), source: 'web' }, now);
   assert.equal(drops.counts().vaultAttempts, 0);
@@ -402,7 +402,7 @@ test('web notices precede UNLOCK and the invitation stays in the browser', t => 
   assert.match(replies[0], /locked after/);
   assert.equal(replies[1], token + ' unlocked.');
   assert.match(web('Rex', bob)[1], /Here it is/);
-  assert.match(web('MINE')[1], /was unwrapped at/);
+  assert.match(web('MINE')[0], /was unwrapped at/);
 });
 
 test('a reserved phone drop survives restart and settles an interrupted send once', t => {
@@ -450,7 +450,7 @@ test('encrypted drafts survive reopen and NONE removes only the question', t => 
   t.after(() => reopened.store.close());
   const token = reopened.keep('NONE');
   assert.match(reopened.send('OPEN ' + token, bob)[0], /That opens/);
-  assert.match(reopened.send('OPEN ' + token, bob, Date.UTC(2026, 11, 18))[1], /Hidden draft 983/);
+  assert.match(reopened.send('OPEN ' + token, bob, Date.UTC(2026, 11, 18))[0], /Hidden draft 983/);
 });
 
 test('phone notices queued at the same instant follow event order', t => {
@@ -488,7 +488,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
     '[[img:/img/arrived.jpg]]', 'A gift for you 🎁\nAnswer to unwrap it: “where did we first meet?” You have 3 tries.'
   ]);
   const result = drops.run(event('Pusan', bob, at), at);
-  assert.deepEqual(result.replies.map(r => r.text), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nDinner is on me tonight.',
+  assert.deepEqual(result.replies.map(r => r.text), ['Right answer 🎉', 'Here it is:\nDinner is on me tonight.',
     '[photo]']);
   assert.deepEqual(drops.releasePhoto(result.releaseId!), secondPhoto);
   drops.settleRelease(result.releaseId!, bob, 'accepted', at);
@@ -507,7 +507,7 @@ test('text then photo within three minutes, missing answer and photo-only NONE',
   assert.match(kept[0], /answer: Jeju\)\. Inside: a photo\./);
   assert.match(send('unwrap ' + code(kept[0]), bob, now + 179_999)[1], /our first trip/);
   assert.deepEqual(send('jeju', bob, now + 179_999), [
-    '[[img:/img/unwrapped.jpg]]', '[photo]'
+    'Right answer 🎉', '[photo]'
   ]);
   assert.deepEqual(send('Keep: Text first. Ask: Pet?'), [prompt]);
   assert.deepEqual(photo(now + 1000), [prompt]);
@@ -728,7 +728,7 @@ test('direct gifts use recipient language and aliases without passing replies to
   assert.match((await send('네')).replies[1].text, /기회는 2번이에요/);
   const opened = await send('Pip');
   assert.deepEqual(opened.replies.map(r => r.text), [
-    '[[img:/img/unwrapped.jpg]]', '선물이 열렸어요:\nPrivate'
+    '정답이에요 🎉', '선물이 열렸어요:\nPrivate'
   ]);
   assert.equal(opened.replies[1].publicText, '선물이 열렸어요:\n[kept text]');
   drops.settleRelease(opened.releaseId!, korean, 'accepted', now);
@@ -1079,14 +1079,14 @@ test('XMAS opens for anyone, again and again, with a hint on a wrong answer', t 
     const arrival = send('UNWRAP XMAS', who);
     assert.match(arrival[1], /^Postern wrapped a gift for you 🎁\nAnswer to unwrap it: “Which colour pushed red and green aside on Christmas feeds this year\?” You have 3 tries\.$/);
     assert.equal(send('gold', who)[0], 'Not quite. Hint: it rhymes with “think”.\n2 tries left.');
-    assert.deepEqual(send('Pink', who), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
+    assert.deepEqual(send('Pink', who), ['Right answer 🎉', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
   }
   assert.equal(drops.counts().promoOpened, 3);
   assert.equal(drops.counts().opened, 0);
   assert.equal(drops.claim('XMAS', now + 400 * 86_400_000), 'live');
   send('xmas', bob);
   send('a', bob); send('b', bob);
-  assert.deepEqual(send('c', bob), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
+  assert.deepEqual(send('c', bob), ['Here it is:\nPink. Merry Pinkmas 🎀', '[[img:/img/xmas.jpg]]']);
   assert.match(send('UNWRAP XMAS', bob)[1], /You have 3 tries/);
 });
 

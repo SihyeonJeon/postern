@@ -118,7 +118,7 @@ function nextStep(form, text, replies) {
     line.dataset.open = code;
     const friend = document.querySelector('#tester [data-role="friend"] input');
     if (friend && !friend.value) friend.value = `UNWRAP ${code}`;
-  } else if (line.dataset.open && replies.includes('[[img:/img/unwrapped.jpg]]')) {
+  } else if (line.dataset.open && replies.some(reply => reply.startsWith('Here it is:'))) {
     line.textContent = line.dataset.done;
     delete line.dataset.open;
   }
