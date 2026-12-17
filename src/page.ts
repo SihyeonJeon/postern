@@ -258,7 +258,7 @@ export function dropPage(line: string, stats: ReturnType<Drops['publicCounts']>,
     <p class="pitch">on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(claim)}. Wrap one back: text START to Postern.</p>`
     : `<h1>Postern</h1>
     <p class="pitch">Someone left you something with Postern.</p>`;
-  const header = `<header${code ? ' data-claim' : ''}>
+  const header = `<header${code ? ' data-claim' : ''}${code === 'XMAS' ? ' data-auto' : ''}>
     ${heading}
     ${dropCta(line, code, claim)}
   </header>`;

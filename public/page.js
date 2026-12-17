@@ -97,9 +97,9 @@ function startTester() {
 }
 
 function testerReply(reply) {
-  const image = /^\[\[img:\/img\/(arrived|unwrapped|locked|opened)\.jpg\]\]$/.exec(reply);
+  const image = /^\[\[img:\/img\/(arrived|unwrapped|locked|opened|xmas)\.jpg\]\]$/.exec(reply);
   if (!image) return node('div', 'msg them', reply);
-  const alt = { arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift', locked: 'A locked gift', opened: 'An opened gift' };
+  const alt = { arrived: 'A wrapped gift', unwrapped: 'An unwrapped gift', locked: 'A locked gift', opened: 'An opened gift', xmas: 'Postern putting a star on a Christmas tree' };
   const element = node('img', 'msg-img them');
   element.src = `/img/${image[1]}.jpg`;
   element.alt = alt[image[1]];
@@ -164,7 +164,12 @@ function startForm(form) {
 }
 
 function startPage() {
-  if (labels.claim) return;
+  if (labels.claim) {
+    // The public Christmas gift opens Messages without a tap on iPhone, iPad and Mac. The button stays for browsers that hold the jump back.
+    const auto = document.querySelector('header[data-auto] a.start');
+    if (auto?.href && typeof navigator !== 'undefined' && /iPhone|iPad|Macintosh/.test(navigator.userAgent)) setTimeout(() => { location.href = auto.href; }, 700);
+    return;
+  }
   if (/Mac|iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)) document.querySelector('body:not(.postern) header > div > .fallback')?.setAttribute('hidden', '');
   const refresh = () => {
     read('/api/counts').then(updateCounts).catch(() => {});

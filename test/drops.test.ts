@@ -1082,6 +1082,6 @@ test('XMAS opens for anyone, again and again, with a hint on a wrong answer', t 
   assert.equal(drops.claim('XMAS', now + 400 * 86_400_000), 'live');
   send('xmas', bob);
   send('a', bob); send('b', bob);
-  assert.match(send('c', bob).at(-1)!, /^Locked\. Text UNWRAP XMAS for three more tries\.$/);
+  assert.deepEqual(send('c', bob), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nWrap music. Merry Christmas 🎄', '[[img:/img/xmas.jpg]]']);
   assert.match(send('UNWRAP XMAS', bob)[1], /You have 3 tries/);
 });

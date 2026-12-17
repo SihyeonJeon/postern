@@ -496,7 +496,8 @@ export class Drops {
           } else reply(copy['vault-wrong']);
         } else if (isBuiltIn(code)) {
           const gift = builtIn[code];
-          if ((gift.answers as readonly string[]).includes(answer)) {
+          // XMAS is a gift for everyone: the third wrong answer opens it too, and the note gives the answer.
+          if ((gift.answers as readonly string[]).includes(answer) || (code === 'XMAS' && state.pending.sampleTries === 2)) {
             delete state.pending;
             if (code === 'XMAS') {
               // The Christmas gift opens like a friend's gift on the phone: confetti, the note in invisible ink, the picture, then the invitation to wrap one back.

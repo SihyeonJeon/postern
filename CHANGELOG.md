@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.2
+
+- The Christmas gift opens after a third wrong answer too, and its note gives the answer.
+- /o/XMAS opens Messages on iPhone, iPad and Mac without a tap; the button stays.
+
 ## 1.9.1
 
 - The page and link preview for /o/XMAS say what the gift is: a Christmas gift from Postern, opened by one riddle.
