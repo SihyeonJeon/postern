@@ -485,7 +485,7 @@ test('photo then note then question, replacement, emoji alias and 30-day history
     'https://example.test/o/' + token
   ]);
   assert.deepEqual(send('   🎁 Unwrap ' + token.toLowerCase() + '  ', bob, at), [
-    '[[img:/img/arrived.jpg]]', 'Someone wrapped a gift for you 🎁\nAnswer to unwrap it: “where did we first meet?” You have 3 tries.'
+    '[[img:/img/arrived.jpg]]', 'A gift for you 🎁\nAnswer to unwrap it: “where did we first meet?” You have 3 tries.'
   ]);
   const result = drops.run(event('Pusan', bob, at), at);
   assert.deepEqual(result.replies.map(r => r.text), ['[[img:/img/unwrapped.jpg]]', 'Here it is:\nDinner is on me tonight.',
@@ -584,8 +584,8 @@ test('sender labels support Unicode, anonymous defaults, draft completion and nu
     const gift = step('Keep: Private To: ' + to);
     assert.equal(gift.direct?.to, handle);
     assert.equal(gift.direct?.text, handle.startsWith('+82')
-      ? '누군가 선물을 포장해 보냈어요 🎁 열어 보려면 OK라고 답해 주세요.'
-      : 'Someone wrapped a gift for you 🎁 Reply OK to unwrap it.');
+      ? '선물이 도착했어요 🎁 열어 보려면 OK라고 답해 주세요.'
+      : 'A gift for you 🎁 Reply OK to unwrap it.');
   }
 });
 
@@ -695,7 +695,7 @@ test('phone language follows each participant, including the opening receipt and
   const token = gift.replies[0].text.slice(0, 4);
   assert.equal(gift.replies[0].text, `${token}로 포장했어요 🎁 “우리 처음 만난 곳?”의 답(부산 또는 Busan)을 맞히면 한 번 열려요. 만료: 12월 22일 오후 5:42.\n아래 카드를 상대에게 전달하거나 상대 번호를 보내 주세요. 내 선물 목록은 MINE.`);
   assert.doesNotMatch(gift.replies[0].publicText, /부산|Busan|처음|저녁/);
-  assert.match(send('열기 ' + token, bob, at)[1], /^Someone wrapped/);
+  assert.match(send('열기 ' + token, bob, at)[1], /^A gift for you 🎁/);
   assert.equal(send('Busan', bob, at)[1], 'Here it is:\n오늘 저녁은 내가 살게.');
   assert.deepEqual(store.pending(1, at)[0].plan!.at(-1),
     { kind: 'text', text: `${token} 선물이 12월 15일 오후 5:42에 열렸어요. 1번 만에 맞혔어요.` });
@@ -741,8 +741,8 @@ test('anonymous Korean invitation, and Korean sender to an English phone', t => 
   t.after(() => store.close());
   assert.equal(send('MINE', korean)[0], '보관 중인 선물이 없어요.');
   const gift = step('Clue To: ' + korean + ' Ask: Dog? Answer: Oscar');
-  assert.equal(gift.direct!.text, '누군가 선물을 포장해 보냈어요 🎁 질문을 보려면 OK라고 답해 주세요.');
-  assert.equal(send('OPEN ' + gift.direct!.code, korean)[1], '누군가 선물을 포장해 보냈어요 🎁\n답을 맞히면 열려요: “Dog?” 기회는 3번이에요.');
+  assert.equal(gift.direct!.text, '선물이 도착했어요 🎁 질문을 보려면 OK라고 답해 주세요.');
+  assert.equal(send('OPEN ' + gift.direct!.code, korean)[1], '선물이 도착했어요 🎁\n답을 맞히면 열려요: “Dog?” 기회는 3번이에요.');
   send('시작', korean);
   const direct = step('메모 보낸 사람: 소희 받는 사람: ' + alice, korean).direct!;
   assert.equal(direct.text, '소희 wrapped a gift for you 🎁 Reply OK to unwrap it.');
@@ -859,7 +859,7 @@ test('sender controls, complete labels, pending direct gifts and recipient answe
     action: 'wrap', note: 'hi', question: 'Pet?', answers: ['Pip'], from: 'Bea', to: '(202) 555-0102'
   });
   assert.equal(wrapped.direct?.to, bob);
-  assert.match(wrapped.direct!.text, /^Someone wrapped a gift for you 🎁/);
+  assert.match(wrapped.direct!.text, /^A gift for you 🎁/);
   drops.delivered(wrapped.direct!);
   await send('OK', {}, bob);
   await send('Not my guess', {}, bob);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- A gift with no sender name arrives as "A gift for you 🎁".
+
 ## 2.0.0
 
 - A gift needs three things: what goes inside, a question and its answer. Postern no longer asks who it is from.
