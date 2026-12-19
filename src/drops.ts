@@ -9,7 +9,7 @@ import { handleKey } from './webhook.ts';
 import type { Event, OutboundAction } from './types.ts';
 import { readFileSync } from 'node:fs';
 
-import { catalog, en, format, stamp, triesLeft } from './drop-copy.ts';
+import { catalog, chooseLanguage, clearLanguages, en, format, languageWord, stamp, triesLeft } from './drop-copy.ts';
 import type { Catalog } from './drop-copy.ts';
 
 export const appVersion: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -34,7 +34,7 @@ const builtIn = {
     answers: ['pink', 'pinkmas', 'hot pink', 'pastel pink', '핑크', '핑크색', '분홍', '분홍색', '핑크마스'] }
 } as const;
 const isBuiltIn = (code: string): code is keyof typeof builtIn => Object.hasOwn(builtIn, code);
-type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; wraps?: number; got?: boolean; back?: boolean; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number } };
+type State = { stopped?: boolean; pending?: { code: string; id: string; sampleTries?: number }; clarify?: boolean; guesses?: number[]; mutedUntil?: number; missed?: number; wraps?: number; got?: boolean; back?: boolean; offTopic?: number; idle?: number; quietUntil?: number; told?: boolean; last?: { code: string; at: number }; language?: 'en' | 'ko' };
 type Drop = { code: string; id: string; owner: string; chat: string; source: Event['source']; sealed: string; releasing: number; expiry: number; tries: number };
 type Photo = { type: string; data: string };
 type Gift = Draft;
@@ -104,14 +104,23 @@ export class Drops {
     if (!db.prepare('PRAGMA table_info(drops)').all().some(column => column.name === 'releasing')) {
       db.exec('ALTER TABLE drops ADD COLUMN releasing INTEGER NOT NULL DEFAULT 0');
     }
-    for (const { owner } of db.prepare("SELECT owner FROM drop_state WHERE owner LIKE 'linq:%'").iterate()) {
+    clearLanguages();
+    for (const { owner, value } of db.prepare("SELECT owner, value FROM drop_state WHERE owner LIKE 'linq:%'").iterate()) {
       this.remember(String(owner).slice(5));
+      chooseLanguage(String(owner).slice(5), (JSON.parse(String(value)) as State).language);
     }
   }
 
   handleHash(handle: string) {
     return createHmac('sha256', this.config.key)
       .update(JSON.stringify([this.config.line, phone(handle) ?? handleKey(handle)])).digest('hex');
+  }
+
+  // True when the gift waiting for this sender lists the text as one of its answers.
+  answers(pending: State['pending'], text: string) {
+    const waiting = pending ? this.drop(pending.code) : undefined;
+    return Boolean(waiting && waiting.id === pending!.id &&
+      this.crypto.open<Gift>(waiting.sealed, waiting.id).answer?.split('/').some(option => normalized(option) === normalized(text)));
   }
 
   remember(handle: string) {
@@ -303,7 +312,7 @@ export class Drops {
     if (!photo) {
       const upper = text.toUpperCase();
       const command = upper.replace(/^🎁\s*/u, '');
-      if ((!text && !draft) || upper === 'STOP' || upper === 'MINE' || command === 'START' || command === '시작' ||
+      if ((!text && !draft) || upper === 'STOP' || (event.source === 'linq' && !draft && languageWord.test(text)) || upper === 'MINE' || command === 'START' || command === '시작' ||
           manageCode.test(upper) || openCode.test(command) || (!draft && !state.clarify && bareCode.test(command)) ||
           (answering && upper === 'NONE') || (!draft && event.source === 'linq' && this.laterNumber(state, text, now)) ||
           (event.source === 'linq' && directReply.test(text) && this.latest(event.speaker.handle, now))) return;
@@ -405,15 +414,22 @@ export class Drops {
       save();
       return result;
     }
+    if (event.source === 'linq' && !hasAttachment && !draft && languageWord.test(text) && !this.answers(state.pending, text)) {
+      const handle = handleKey(event.speaker.handle);
+      state.language = /^(?:english|영어)$/i.test(text) ? 'en' : 'ko';
+      chooseLanguage(handle, state.language);
+      save();
+      result.input = text;
+      if (!state.stopped && (state.mutedUntil ?? 0) <= now) reply(catalog(handle)['language-set']);
+      return result;
+    }
     if (event.source === 'web' && !state.stopped && (state.mutedUntil ?? 0) <= now) {
       const inbox = this.db.prepare('SELECT sealed FROM drop_inbox WHERE owner = ? ORDER BY rowid').all(owner);
       for (const row of inbox) result.replies.push(this.crypto.open<Reply>(String(row.sealed), owner));
       if (inbox.length) this.db.prepare('DELETE FROM drop_inbox WHERE owner = ?').run(owner);
     }
     // While a question waits and its answer is a word such as yes or OK, that word answers it and does not ask for another gift's question.
-    const waiting = state.pending && directReply.test(text) ? this.drop(state.pending.code) : undefined;
-    const answersPending = Boolean(waiting && waiting.id === state.pending!.id &&
-      this.crypto.open<Gift>(waiting.sealed, waiting.id).answer?.split('/').some(option => normalized(option) === normalized(text)));
+    const answersPending = directReply.test(text) && this.answers(state.pending, text);
     const directCode = event.source === 'linq' && !hasAttachment && !answersPending && directReply.test(text)
       ? this.latest(event.speaker.handle, now) : undefined;
     if (/^(?:🎁\s*)?(?:START|시작)$/u.test(upper) && !hasAttachment) {

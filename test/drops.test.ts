@@ -1102,3 +1102,16 @@ test('yes-words can be answers and open a waiting gift even with a direct invita
   assert.equal(opened.releaseId !== undefined, true);
   assert.match(opened.replies[1].text, /one/);
 });
+
+test('a Korean number can switch to English and back, and the choice outlives a restart', t => {
+  const { store, send } = fixture();
+  t.after(() => store.close());
+  assert.deepEqual(send('English', korean), ['English from here on. Text 한국어 to switch back.']);
+  assert.match(send('UNWRAP XMAS', korean)[1], /^Postern wrapped a gift for you 🎁\nAnswer to unwrap it: “Which colour/);
+  assert.equal(send('gold', korean)[0], 'Not quite. Hint: it rhymes with “think”.\n2 tries left.');
+  store.enableDrops(config);
+  assert.deepEqual(send('pink', korean).slice(0, 2), ['Right answer 🎉', 'Here it is:\nPink. Merry Pinkmas 🎀']);
+  assert.deepEqual(send('한국어', korean), ['이제 한국어로 답할게요. ENGLISH를 보내면 영어로 바뀌어요.']);
+  assert.match(send('UNWRAP XMAS', korean)[1], /^Postern님이 선물을/);
+  assert.match(send('영어', korean)[0], /^English from here on/);
+});

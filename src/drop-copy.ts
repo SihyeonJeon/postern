@@ -1,4 +1,5 @@
 export const en = {
+  'language-set': 'English from here on. Text 한국어 to switch back.',
   greeting: 'Postern here 🎁 Tell me what to wrap and who it\'s for. A note, a photo, or both. I\'ll ask for a question only they can answer.',
   wrapped: 'Wrapped as {CODE} 🎁 {opening} {from}{inside}{schedule}Expires {stamp}.\n{forward}',
   'wrapped-from': 'From: {from}. ',
@@ -90,6 +91,7 @@ export const ko: Partial<Catalog> = {
   howto: 'Postern은 메모나 사진을 포장해서, 답을 아는 사람만 열 수 있게 해요 🎁\n1. 안에 넣을 말이나 사진을 보내 주세요.\n2. 상대만 아는 질문과 답을 알려 주세요.\n3. 제가 보내는 카드를 상대에게 전달해 주세요.\n예: “저녁은 내가 살게”를 민아에게 포장해 줘. 질문: 우리 첫 여행지는? 답: 제주',
   'off-topic': '저는 선물 포장만 해요 🎁 안에 넣을 말이나 사진을 보내 주세요.',
   'off-topic-last': '저는 선물 포장만 해요. 내일 이 시각까지 답장을 쉴게요. 선물을 문자 하나로 보내면 바로 포장해요. 예: 넣을 말 질문: 물어볼 말 답: 정답',
+  'language-set': '이제 한국어로 답할게요. ENGLISH를 보내면 영어로 바뀌어요.',
   'greeting': 'Postern이에요 🎁 누구에게 무엇을 포장할까요? 편하게 말해 주세요. 메모, 사진, 둘 다 좋아요. 상대만 아는 질문은 제가 물어볼게요.',
   'opens-after': '열리는 시각: {stamp}. ',
   'wrapped': '{CODE}로 포장했어요 🎁 {opening} {from}{inside}{schedule}만료: {stamp}.\n{forward}',
@@ -172,9 +174,18 @@ export const ko: Partial<Catalog> = {
 };
 
 const korean = { ...en, ...ko };
+// A sender can switch the reply language by texting ENGLISH or 한국어; otherwise +82 numbers get Korean.
+const chosen = new Map<string, 'en' | 'ko'>();
+export function chooseLanguage(handle: string, language: 'en' | 'ko' | undefined) {
+  if (language) chosen.set(handle, language); else chosen.delete(handle);
+}
+export function clearLanguages() { chosen.clear(); }
 export function catalog(handle: string): Catalog {
+  const language = chosen.get(handle);
+  if (language) return language === 'ko' ? korean : en;
   return /^\+82\d{1,13}$/.test(handle) ? korean : en;
 }
+export const languageWord = /^(?:english|영어|korean|한국어)$/i;
 
 export function format(template: string, fields: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key) => String(fields[key]));

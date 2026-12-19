@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- Texting ENGLISH (or 영어) switches replies to English for that number; 한국어 (or KOREAN) switches back. Without it, +82 numbers get Korean as before. The choice is kept across restarts.
+
 ## 2.1.0
 
 - A right answer is told first ("Right answer 🎉", with the confetti), then the gift follows.
