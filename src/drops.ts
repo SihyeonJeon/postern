@@ -326,7 +326,9 @@ export class Drops {
       if (labeled && quoted) labeled.content = quoted[1].trim();
       const instruction = labeled && !quoted && /^(?:please\s+|can you\s+|could you\s+)?(?:wrap|send|gift)\b/i.test(labeled.content) &&
         (state.quietUntil ?? 0) <= now;
-      if (!instruction && labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
+      // An answer that runs on into another sentence ("Mangwon. If she misses, hint: …") goes to the agent.
+      const runOn = Boolean(labeled?.answer && /[.!?。]\s+\S/u.test(labeled.answer));
+      if (!instruction && !runOn && labeled?.question && labeled.answer && (labeled.content || draft?.content || draft?.photo || photo) &&
           Array.from(labeled.content).length <= 500 && Array.from(labeled.question).length <= 200 && (labeled.opens ?? -Infinity) < (this.config.lineEnd ?? Infinity) &&
           labeled.answer.split('/').every(a => normalized(a) && !commands.has(normalized(a)) &&
             Array.from(a.trim()).length <= 60 && !/[\r\n\u0085\u2028\u2029]/u.test(a))) return labeled;

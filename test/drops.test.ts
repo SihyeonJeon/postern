@@ -1115,3 +1115,12 @@ test('a Korean number can switch to English and back, and the choice outlives a 
   assert.match(send('UNWRAP XMAS', korean)[1], /^Postern님이 선물을/);
   assert.match(send('영어', korean)[0], /^English from here on/);
 });
+
+test('a labelled answer that runs on into another sentence goes to the agent', async t => {
+  const { send, inputs } = agentFixture(t);
+  const gift = await send('Wrap this for Mina: "Eve in Mangwon?" Ask: Where was our second date? Answer: Mangwon. If she misses, hint: starts with M',
+    { action: 'wrap', note: 'Eve in Mangwon?', question: 'Where was our second date?', answers: ['Mangwon'], wrong_reply: 'Starts with M' });
+  assert.equal(inputs.length, 1);
+  assert.match(gift.replies[0].text, /\(answer: Mangwon\)/);
+  assert.match(gift.replies[0].text, /Starts with M/);
+});

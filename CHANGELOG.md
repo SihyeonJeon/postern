@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1
+
+- A labelled answer that runs on into another sentence ("Answer: Mangwon. If she misses, hint: …") goes to the agent, so the hint is not kept as part of the answer.
+
 ## 2.2.0
 
 - Texting ENGLISH (or 영어) switches replies to English for that number; 한국어 (or KOREAN) switches back. Without it, +82 numbers get Korean as before. The choice is kept across restarts.
